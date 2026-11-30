@@ -56,7 +56,11 @@ export default function CrmQrLectorModal({ initialPin, onRegistrada, onClose }: 
     supabase.rpc('iniciar_sesion_qr', { p_pin: initialPin.trim() })
       .then(({ data, error: rpcErr }) => {
         if (!activo) return;
-        if (rpcErr || !data?.[0]?.out_sesion_id) {
+        if (rpcErr) {
+          setPinError('No se pudo iniciar el lector. Comprueba tu conexión e inténtalo de nuevo.');
+          return;
+        }
+        if (!data?.[0]?.out_sesion_id) {
           setPinError('No se pudo iniciar el lector con el PIN validado.');
           return;
         }
@@ -83,7 +87,8 @@ export default function CrmQrLectorModal({ initialPin, onRegistrada, onClose }: 
     setPinError(''); setPinLoading(true);
     try {
       const { data, error: rpcErr } = await supabase.rpc('iniciar_sesion_qr', { p_pin: pin.trim() });
-      if (rpcErr || !data?.[0]?.out_sesion_id) { setPinError('PIN incorrecto'); return; }
+      if (rpcErr) { setPinError('No se pudo validar el PIN. Comprueba tu conexión e inténtalo de nuevo.'); return; }
+      if (!data?.[0]?.out_sesion_id) { setPinError('PIN incorrecto'); return; }
       const nueva = { id: data[0].out_sesion_id as string, nombre: data[0].out_nombre as string, creadoEn: Date.now() };
       sessionStorage.setItem(SESION_KEY, JSON.stringify(nueva));
       setSesion(nueva);

@@ -16,6 +16,7 @@ export interface ResultadoLectura {
 }
 
 interface Props {
+  initialPin?: string;
   onRegistrada: (r: ResultadoLectura) => void;
   onClose: () => void;
 }
@@ -30,9 +31,9 @@ function cargarSesion(): SesionGuardada | null {
   } catch { return null; }
 }
 
-export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
-  const [sesion, setSesion] = useState<SesionGuardada | null>(() => cargarSesion());
-  const [pin, setPin] = useState('');
+export default function CrmQrLectorModal({ initialPin, onRegistrada, onClose }: Props) {
+  const [sesion, setSesion] = useState<SesionGuardada | null>(() => initialPin ? null : cargarSesion());
+  const [pin, setPin] = useState(initialPin ?? '');
   const [pinError, setPinError] = useState('');
   const [pinLoading, setPinLoading] = useState(false);
 
@@ -47,6 +48,26 @@ export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
   const [feedback, setFeedback] = useState<{ ok: boolean; texto: string } | null>(null);
   const [manualToken, setManualToken] = useState('');
   const [showManual, setShowManual] = useState(false);
+
+  useEffect(() => {
+    if (!initialPin || sesion) return;
+    let activo = true;
+    setPinLoading(true);
+    supabase.rpc('iniciar_sesion_qr', { p_pin: initialPin.trim() })
+      .then(({ data, error: rpcErr }) => {
+        if (!activo) return;
+        if (rpcErr || !data?.[0]?.out_sesion_id) {
+          setPinError('No se pudo iniciar el lector con el PIN validado.');
+          return;
+        }
+        const nueva = { id: data[0].out_sesion_id as string, nombre: data[0].out_nombre as string, creadoEn: Date.now() };
+        sessionStorage.setItem(SESION_KEY, JSON.stringify(nueva));
+        setSesion(nueva);
+      })
+      .catch(() => { if (activo) setPinError('No se pudo iniciar el lector con el PIN validado.'); })
+      .finally(() => { if (activo) setPinLoading(false); });
+    return () => { activo = false; };
+  }, [initialPin, sesion]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,6 +101,7 @@ export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
 
   const abrirCaptura = useCallback((token: string) => {
     pausadoRef.current = true;
+    setLeyendo(false);
     setEnNo(false);
     setMotivo('');
     setFeedback(null);
@@ -110,6 +132,7 @@ export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
       setCaptura(null);
       capturaAbiertaRef.current = false;
       pausadoRef.current = false;
+      setLeyendo(true);
       ultimoTokenRef.current = '';
       setManualToken('');
       setTimeout(() => setFeedback(null), 2500);
@@ -170,6 +193,7 @@ export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
         }
         setCamLista(true);
         setCamError('');
+        setLeyendo(true);
         rafRef.current = requestAnimationFrame(tick);
       })
       .catch(() => {
@@ -184,6 +208,18 @@ export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
       streamRef.current = null;
     };
   }, [sesion, resolverYAbrir]);
+
+  if (!sesion && initialPin && pinLoading) {
+    return (
+      <div className="fixed inset-0 z-[95] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.55)', backdropFilter: 'blur(4px)' }}>
+        <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl p-6 text-center">
+          <Loader2 size={22} className="animate-spin mx-auto mb-3" style={{ color: '#0369A1' }} />
+          <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>Preparando lector QR</p>
+          <p className="text-xs mt-1" style={{ color: '#64748B' }}>Usando el PIN que ya has validado.</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!sesion) {
     return (
@@ -241,6 +277,7 @@ export default function CrmQrLectorModal({ onRegistrada, onClose }: Props) {
           {!captura && (
             <div className="relative rounded-2xl overflow-hidden" style={{ backgroundColor: '#0F172A', aspectRatio: '4/3' }}>
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
+              <canvas ref={canvasRef} className="hidden" />
               {!camLista && !camError && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
                   <Loader2 size={22} className="animate-spin" style={{ color: '#7DD3FC' }} />

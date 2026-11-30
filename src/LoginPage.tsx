@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Building2, Landmark, Gem, Shield, ChevronDown, ChevronUp, ChevronLeft, ArrowRight, Eye, EyeOff, User, Lock, LogOut, Bell, FileText, Laptop, Award, ClipboardCheck, Car, QrCode, X, RefreshCw, AlertCircle, ShieldCheck, Search, Download, Folder, Tag, Zap, Users, KeyRound, Clock, Play, Square, Plane, Wrench, Camera, Trash2, Hash, CheckCircle2, GraduationCap, HelpCircle, Tablet, Timer, Send, Calendar, ToggleLeft, ToggleRight, UserCog, BookOpen, MapPin } from 'lucide-react';
+import { Building2, Landmark, Gem, Shield, ChevronDown, ChevronUp, ChevronLeft, ArrowRight, Eye, EyeOff, User, Lock, LogOut, Bell, FileText, Laptop, Award, ClipboardCheck, Car, QrCode, ScanLine, X, RefreshCw, AlertCircle, ShieldCheck, Search, Download, Folder, Tag, Zap, Users, KeyRound, Clock, Play, Square, Plane, Wrench, Camera, Trash2, Hash, CheckCircle2, GraduationCap, HelpCircle, Tablet, Timer, Send, Calendar, ToggleLeft, ToggleRight, UserCog, BookOpen, MapPin } from 'lucide-react';
 import { APP_VERSION } from './version';
 import type { LucideIcon } from 'lucide-react';
 import { societies as staticSocieties, SocietyTheme } from './themes';
@@ -22,6 +22,7 @@ import CoordinadorPanel from './components/CoordinadorPanel';
 import CalidadPanel from './CalidadPanel';
 import FormacionPanel from './FormacionPanel';
 import CrmPanel from './components/CrmPanel';
+import CrmQrLectorModal from './components/CrmQrLectorModal';
 import CalidadDocsCard from './components/CalidadDocsCard';
 import { supabase } from './supabaseClient';
 import { AuthProvider } from './context/AuthContext';
@@ -59,11 +60,11 @@ interface VehicleInfo {
   current_user_id?: string | null;
 }
 
-type JornadaAction = 'entrada' | 'salida' | 'permiso' | 'vehiculo' | 'incidencia_vehiculo' | 'reserva_vehiculo' | 'inicio_domicilio' | 'fin_domicilio';
+type JornadaAction = 'entrada' | 'salida' | 'permiso' | 'tratamiento_qr' | 'vehiculo' | 'incidencia_vehiculo' | 'reserva_vehiculo' | 'inicio_domicilio' | 'fin_domicilio';
 
 function JornadaModal({ onClose }: { onClose: () => void }) {
   // ── Global steps: pin → menu → sub-flow ──
-  const [step, setStep] = useState<'pin' | 'menu' | 'vehiculo_plate' | 'vehiculo_action' | 'incidencia_vehiculo' | 'fichaje_form' | 'pair_name' | 'pair_device' | 'reserva_vehiculo' | 'done'>('pin');
+  const [step, setStep] = useState<'pin' | 'menu' | 'tratamiento_qr' | 'vehiculo_plate' | 'vehiculo_action' | 'incidencia_vehiculo' | 'fichaje_form' | 'pair_name' | 'pair_device' | 'reserva_vehiculo' | 'done'>('pin');
   const [pin, setPin] = useState('');
   const [usuarioPin, setUsuarioPin] = useState<any>(null);
   const [movilidadEnabled, setMovilidadEnabled] = useState(false);
@@ -611,6 +612,7 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
     { id: 'entrada',             label: 'Entrada',             icon: Play,        color: '#16A34A', bg: '#F0FDF4', border: '#BBF7D0' },
     { id: 'salida',              label: 'Salida',              icon: Square,      color: '#DC2626', bg: '#FEF2F2', border: '#FECACA' },
     { id: 'permiso',             label: 'Permiso',             icon: Plane,       color: '#7C3AED', bg: '#F5F3FF', border: '#DDD6FE' },
+    { id: 'tratamiento_qr',      label: 'Leer QR',              icon: ScanLine,    color: '#0369A1', bg: '#EFF6FF', border: '#BFDBFE' },
     ...(movilidadEnabled ? [
       { id: 'inicio_domicilio' as JornadaAction, label: 'Inicio Domicilio', icon: MapPin,        color: '#047857', bg: '#ECFDF5', border: '#A7F3D0' },
       { id: 'fin_domicilio' as JornadaAction,    label: 'Fin Domicilio',    icon: MapPin,        color: '#B45309', bg: '#FEF3C7', border: '#FDE68A' },
@@ -735,6 +737,8 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
                           handleSaveFichaje(action.id);
                         } else if (isDomicilio) {
                           handleSaveDomicilio(action.id as 'inicio_domicilio' | 'fin_domicilio');
+                        } else if (action.id === 'tratamiento_qr') {
+                          setStep('tratamiento_qr');
                         } else if (action.id === 'vehiculo') {
                           setStep('vehiculo_plate');
                         } else if (action.id === 'incidencia_vehiculo') {
@@ -757,6 +761,14 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
               {loading && <div className="flex items-center justify-center gap-2 py-2"><RefreshCw size={14} className="animate-spin" style={{ color: '#94A3B8' }} /><p className="text-xs" style={{ color: '#94A3B8' }}>Registrando...</p></div>}
               {errBox}
             </>
+          )}
+
+          {step === 'tratamiento_qr' && usuarioPin && (
+            <CrmQrLectorModal
+              initialPin={usuarioPin.pin}
+              onRegistrada={() => undefined}
+              onClose={() => { setError(''); setStep('menu'); }}
+            />
           )}
 
           {step === 'pair_name' && (

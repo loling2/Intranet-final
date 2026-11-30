@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../supabaseClient';
-import { ChevronLeft, ChevronRight, Loader2, AlertCircle, Sun, Sunset, Moon, Building2, User, AlertTriangle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, AlertCircle, Sun, Sunset, Moon, Building2, User, AlertTriangle, Printer, ScanLine } from 'lucide-react';
 import type { Medicacion, Pauta } from './CrmTratamientosModule';
 import CrmMedicacionTomaRow, { CrmTomaRegistradaItem, type TomaRegistro } from './CrmMedicacionTomaRow';
 import CrmRescateModal, { type ResidenteOption } from './CrmRescateModal';
+import CrmQrImpresionTurnoModal, { type EntradaQr } from './CrmQrImpresionTurnoModal';
+import CrmQrLectorModal, { type ResultadoLectura } from './CrmQrLectorModal';
 import { obtenerAutorActual } from '../lib/crmAutor';
 
 interface TratamientoDiario {
@@ -105,6 +107,9 @@ export default function CrmTratamientosDiarioModule() {
   const [error, setError] = useState('');
   const [hoy] = useState(() => new Date());
   const [seleccionado, setSeleccionado] = useState(() => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
+  const [qrTokens, setQrTokens] = useState<Record<string, string>>({});
+  const [turnoImprimir, setTurnoImprimir] = useState<Pauta | null>(null);
+  const [lectorAbierto, setLectorAbierto] = useState(false);
 
   const semanaInicio = useMemo(() => startOfWeek(seleccionado), [seleccionado]);
   const diasSemana = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(semanaInicio, i)), [semanaInicio]);
@@ -213,6 +218,19 @@ export default function CrmTratamientosDiarioModule() {
     }));
   };
 
+  const cargarQrTokens = useCallback(async () => {
+    const { data, error: err } = await supabase.rpc('asegurar_qr_tokens');
+    if (!err && data) {
+      const mapa: Record<string, string> = {};
+      for (const fila of data as { out_medicacion_id: string; out_token: string }[]) {
+        mapa[fila.out_medicacion_id] = fila.out_token;
+      }
+      setQrTokens(mapa);
+    }
+  }, []);
+
+  useEffect(() => { cargarQrTokens(); }, [cargarQrTokens]);
+
   const entradasPorTurno = useMemo(() => {
     const grupos: Record<Pauta, EntradaTurno[]> = { manana: [], tarde: [], noche: [] };
     for (const t of tratamientos) {
@@ -232,6 +250,33 @@ export default function CrmTratamientosDiarioModule() {
     return grupos;
   }, [tratamientos, diaIso, filterCentro, filterResidente]);
 
+  const entradasQrPorTurno = useMemo(() => {
+    const grupos: Record<Pauta, EntradaQr[]> = { manana: [], tarde: [], noche: [] };
+    for (const turno of TURNOS) {
+      grupos[turno.id] = entradasPorTurno[turno.id].map((e) => ({
+        medicacionId: e.medicacionId,
+        token: qrTokens[e.medicacionId] ?? null,
+        residente: e.residente,
+        tratamiento: e.tratamiento,
+        medicacion: e.medicacion,
+      }));
+    }
+    return grupos;
+  }, [entradasPorTurno, qrTokens]);
+
+  const aplicarLectura = useCallback((r: ResultadoLectura) => {
+    setTomas((prev) => ({
+      ...prev,
+      [r.medicacionId]: {
+        medicacionId: r.medicacionId,
+        tomada: r.tomada,
+        anotacion: r.anotacion,
+        registradoPorNombre: r.registradoPorNombre,
+        updatedAt: new Date().toISOString(),
+      },
+    }));
+  }, []);
+
   const rescatesFiltrados = useMemo(
     () => (filterResidente ? rescates.filter((r) => r.usuario_servicio_id === filterResidente) : rescates),
     [rescates, filterResidente],
@@ -250,6 +295,9 @@ export default function CrmTratamientosDiarioModule() {
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setShowRescate(true)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold cursor-pointer transition-all hover:opacity-90" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>
             <AlertTriangle size={14} />RESCATE
+          </button>
+          <button onClick={() => setLectorAbierto(true)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold cursor-pointer transition-all hover:opacity-90" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
+            <ScanLine size={14} />Leer QR
           </button>
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
             <User size={16} style={{ color: '#64748B' }} />
@@ -334,7 +382,18 @@ export default function CrmTratamientosDiarioModule() {
                     <span className="p-1.5 rounded-lg" style={{ backgroundColor: turno.bg, border: `1px solid ${turno.border}` }}><TurnoIcon size={14} /></span>
                     {turno.label}
                   </span>
-                  <span className="text-xs font-medium px-2 py-0.5 rounded-full" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>{pendientes.length}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="text-xs font-medium px-2 py-0.5 rounded-full" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>{pendientes.length}</span>
+                    {entradas.length > 0 && (
+                      <button
+                        onClick={() => setTurnoImprimir(turno.id)}
+                        title={`Imprimir hoja del turno ${turno.label} con QR`}
+                        className="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-slate-100"
+                      >
+                        <Printer size={16} style={{ color: '#475569' }} />
+                      </button>
+                    )}
+                  </span>
                 </div>
                 {pendientes.length === 0 ? (
                   <p className="text-sm text-center py-6" style={{ color: '#94A3B8' }}>
@@ -407,6 +466,23 @@ export default function CrmTratamientosDiarioModule() {
           residenteInicialId={filterResidente}
           onClose={() => setShowRescate(false)}
           onSaved={() => { setShowRescate(false); loadRescates(); }}
+        />
+      )}
+
+      {turnoImprimir && (
+        <CrmQrImpresionTurnoModal
+          pauta={turnoImprimir}
+          labelTurno={TURNOS.find((t) => t.id === turnoImprimir)?.label ?? turnoImprimir}
+          fechaIso={diaIso}
+          entradas={entradasQrPorTurno[turnoImprimir]}
+          onClose={() => setTurnoImprimir(null)}
+        />
+      )}
+
+      {lectorAbierto && (
+        <CrmQrLectorModal
+          onRegistrada={aplicarLectura}
+          onClose={() => setLectorAbierto(false)}
         />
       )}
     </div>

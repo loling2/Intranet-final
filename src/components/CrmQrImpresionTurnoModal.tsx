@@ -33,7 +33,8 @@ export default function CrmQrImpresionTurnoModal({ pauta, labelTurno, fechaIso, 
       for (const e of entradas.slice(0, 300)) {
         if (!e.token) continue;
         try {
-          urls[e.medicacionId] = await QRCode.toDataURL(e.token, { width: 180, margin: 0, errorCorrectionLevel: 'M' });
+          // margin 4 = zona de silencio estándar; sin ella las cámaras no detectan el QR
+          urls[e.medicacionId] = await QRCode.toDataURL(e.token, { width: 512, margin: 4, errorCorrectionLevel: 'M' });
         } catch { /* fila sin QR */ }
       }
       if (!cancelado) { setQrUrls(urls); setGenerando(false); }
@@ -51,46 +52,65 @@ export default function CrmQrImpresionTurnoModal({ pauta, labelTurno, fechaIso, 
       const pageW = doc.internal.pageSize.getWidth();
       const pageH = doc.internal.pageSize.getHeight();
       const margin = 14;
-      let y = 24;
+      const qrMm = 20;
       const fechaTxt = new Date(fechaIso + 'T00:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      let y = 0;
 
-      const cabecera = () => {
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
-        doc.text(`Plan de medicación — ${PAUTA_LABEL[pauta]}`, margin, y);
-        y += 5.5;
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-        doc.text(`Gerontalia · ${fechaTxt}`, margin, y);
-        y += 9;
+      const cabecera = (primera: boolean) => {
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, pageW, 20, 'F');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(255, 255, 255);
+        doc.text(`Plan de medicación · ${PAUTA_LABEL[pauta]}`, margin, 10);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(203, 213, 225);
+        doc.text(`Gerontalia · ${fechaTxt}`, margin, 15.5);
+        doc.setFontSize(8.5);
+        doc.text(`${entradas.length} medicaciones`, pageW - margin, 10, { align: 'right' });
+        doc.text(`${new Date().toLocaleDateString('es-ES')}`, pageW - margin, 15.5, { align: 'right' });
+        y = primera ? 28 : 26;
       };
-      cabecera();
 
+      const pie = () => {
+        const total = doc.getNumberOfPages();
+        for (let i = 1; i <= total; i++) {
+          doc.setPage(i);
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(148, 163, 184);
+          doc.text('Escanea cada QR con el lector del acceso rápido (PIN + Leer QR) para registrar la toma.', margin, pageH - 8);
+          doc.text(`Página ${i} de ${total}`, pageW - margin, pageH - 8, { align: 'right' });
+        }
+      };
+
+      cabecera(true);
       let currentResidente = '';
       for (const e of entradas) {
-        if (y > pageH - 30) { doc.addPage(); y = 20; }
+        const altoFila = 20;
+        const nuevaSeccion = e.residente !== currentResidente;
+        if (y + altoFila + (nuevaSeccion ? 9 : 0) > pageH - 16) { doc.addPage(); cabecera(false); currentResidente = ''; }
         if (e.residente !== currentResidente) {
-          if (y > pageH - 34) { doc.addPage(); y = 20; }
-          y += 2;
+          const n = entradas.filter((x) => x.residente === e.residente).length;
           doc.setFillColor(241, 245, 249);
-          doc.rect(margin, y - 4.5, pageW - margin * 2, 7, 'F');
-          doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
-          doc.text(e.residente, margin + 2, y);
-          y += 7;
+          doc.rect(margin, y, pageW - margin * 2, 7.5, 'F');
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(15, 23, 42);
+          doc.text(e.residente, margin + 2.5, y + 5.2);
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
+          doc.text(`${n} medicación${n === 1 ? '' : 'es'}`, pageW - margin - 2.5, y + 5.2, { align: 'right' });
+          y += 7.5;
           currentResidente = e.residente;
         }
         const img = e.token ? qrUrls[e.medicacionId] : null;
-        if (img) doc.addImage(img, 'PNG', pageW - margin - 16, y - 2, 14, 14);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-        doc.text(`${e.medicacion.nombre}${e.medicacion.dosis ? ` · ${e.medicacion.dosis}` : ''}`, margin + 2, y + 1, { maxWidth: pageW - margin * 2 - 22 });
-        doc.setFontSize(7.5);
-        doc.setTextColor(100, 116, 139);
-        doc.text(`${e.tratamiento}${e.medicacion.frecuencia_horas ? ` · cada ${e.medicacion.frecuencia_horas} h` : ''}`, margin + 2, y + 5.5, { maxWidth: pageW - margin * 2 - 22 });
+        if (img) doc.addImage(img, 'PNG', pageW - margin - qrMm - 1, y + 1.5, qrMm, qrMm);
+        const anchoTexto = pageW - margin * 2 - qrMm - 8;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(15, 23, 42);
+        doc.text(`${e.medicacion.nombre}${e.medicacion.dosis ? ` · ${e.medicacion.dosis}` : ''}`, margin + 2.5, y + 5, { maxWidth: anchoTexto });
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
+        doc.text(`${e.tratamiento}${e.medicacion.frecuencia_horas ? ` · cada ${e.medicacion.frecuencia_horas} h` : ''}`, margin + 2.5, y + 9.5, { maxWidth: anchoTexto });
+        doc.setFontSize(7.5); doc.setTextColor(100, 116, 139);
+        doc.text('Sí: ☐    No: ☐    Hora: ________', margin + 2.5, y + 14.5, { maxWidth: anchoTexto });
         doc.setTextColor(0, 0, 0);
-        y += 10;
+        y += altoFila;
         doc.setDrawColor(226, 232, 240);
-        doc.line(margin, y - 3, pageW - margin, y - 3);
-        y += 3;
-        if (y > pageH - 26) { doc.addPage(); y = 20; }
+        doc.line(margin, y - 2, pageW - margin, y - 2);
       }
+      pie();
       doc.save(`Tratamientos_${PAUTA_LABEL[pauta].replace(/ /g, '_')}_${fechaIso}.pdf`);
     } catch {
       setError('No se pudo generar el PDF. Usa "Imprimir" y elige "Guardar como PDF".');
@@ -139,7 +159,7 @@ export default function CrmQrImpresionTurnoModal({ pauta, labelTurno, fechaIso, 
                           <p className="text-[11px] truncate" style={{ color: '#64748B' }}>{e.tratamiento}</p>
                         </div>
                         {qrUrls[e.medicacionId]
-                          ? <img src={qrUrls[e.medicacionId]} alt={`QR ${e.medicacion.nombre}`} className="w-10 h-10 shrink-0" />
+                          ? <img src={qrUrls[e.medicacionId]} alt={`QR ${e.medicacion.nombre}`} className="w-12 h-12 shrink-0" />
                           : <span className="text-[10px] shrink-0" style={{ color: '#94A3B8' }}>Sin QR</span>}
                       </div>
                     </div>
@@ -158,44 +178,91 @@ export default function CrmQrImpresionTurnoModal({ pauta, labelTurno, fechaIso, 
       </div>
 
       <div className="qr-print-sheet" style={{ display: 'none' }}>
-        <div style={{ textAlign: 'center', marginBottom: '14px' }}>
-          <h1 style={{ fontSize: '16pt', margin: 0 }}>Plan de medicación — {PAUTA_LABEL[pauta]}</h1>
-          <p style={{ fontSize: '10pt', margin: '2px 0 0', color: '#475569' }}>Gerontalia · <span style={{ textTransform: 'capitalize' }}>{fechaTxt}</span></p>
+        <div className="qr-sheet-header">
+          <div>
+            <h1>Plan de medicación · {PAUTA_LABEL[pauta]}</h1>
+            <p className="qr-sheet-sub">Gerontalia · <span style={{ textTransform: 'capitalize' }}>{fechaTxt}</span></p>
+          </div>
+          <div className="qr-sheet-meta">
+            <p>{entradas.length} medicaciones</p>
+            <p>{new Date().toLocaleDateString('es-ES')}</p>
+          </div>
         </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '9pt' }}>
-          <tbody>
-            {(() => { currentResidente = ''; return entradas.map((e) => {
-              const cambia = e.residente !== currentResidente;
-              currentResidente = e.residente;
-              return (
-                <Fragment key={e.medicacionId}>
-                  {cambia && (
-                    <tr><td colSpan={2} style={{ backgroundColor: '#F1F5F9', fontWeight: 700, padding: '5px 8px', fontSize: '10pt', borderBottom: '1px solid #CBD5E1' }}>{e.residente}</td></tr>
-                  )}
-                  <tr>
-                    <td style={{ padding: '6px 8px', borderBottom: '1px solid #E2E8F0', verticalAlign: 'top' }}>
-                      <strong>{e.medicacion.nombre}</strong>{e.medicacion.dosis ? ` · ${e.medicacion.dosis}` : ''}
-                      <br /><span style={{ color: '#475569', fontSize: '8pt' }}>{e.tratamiento}{e.medicacion.frecuencia_horas ? ` · cada ${e.medicacion.frecuencia_horas} h` : ''}</span>
-                      <br /><span style={{ color: '#94A3B8', fontSize: '7pt' }}>Marcar: ☐ Sí &nbsp;&nbsp; ☐ No &nbsp;&nbsp; Hora: ______ &nbsp;&nbsp; Firma: ______</span>
-                    </td>
-                    <td style={{ width: '64px', padding: '6px 8px', borderBottom: '1px solid #E2E8F0', textAlign: 'center' }}>
-                      {qrUrls[e.medicacionId] && <img src={qrUrls[e.medicacionId]} alt="" style={{ width: '56px', height: '56px' }} />}
-                    </td>
-                  </tr>
-                </Fragment>
-              );
-            }); })()}
-          </tbody>
-        </table>
+        {(() => { currentResidente = ''; return entradas.map((e) => {
+          const cambia = e.residente !== currentResidente;
+          currentResidente = e.residente;
+          return (
+            <Fragment key={e.medicacionId}>
+              {cambia && (
+                <div className="qr-residente">
+                  <span>{e.residente}</span>
+                  <span className="qr-residente-count">{entradas.filter((x) => x.residente === e.residente).length} medicación{entradas.filter((x) => x.residente === e.residente).length === 1 ? '' : 'es'}</span>
+                </div>
+              )}
+              <div className="qr-fila">
+                <div className="qr-fila-info">
+                  <p className="qr-med"><strong>{e.medicacion.nombre}</strong>{e.medicacion.dosis ? ` · ${e.medicacion.dosis}` : ''}</p>
+                  <p className="qr-trat">{e.tratamiento}{e.medicacion.frecuencia_horas ? ` · cada ${e.medicacion.frecuencia_horas} h` : ''}</p>
+                  <p className="qr-checks">Sí: ☐&nbsp;&nbsp;&nbsp;No: ☐&nbsp;&nbsp;&nbsp;&nbsp;Hora: __________&nbsp;&nbsp;&nbsp;&nbsp;Firma: ____________</p>
+                </div>
+                <div className="qr-celda">
+                  {qrUrls[e.medicacionId] && <img src={qrUrls[e.medicacionId]} alt="" />}
+                </div>
+              </div>
+            </Fragment>
+          );
+        }); })()}
+        <p className="qr-sheet-pie">Escanea cada QR con el lector del acceso rápido (PIN + Leer QR) para registrar la toma.</p>
       </div>
 
       <style>{`
         @media print {
           body * { visibility: hidden !important; }
           .qr-print-sheet, .qr-print-sheet * { visibility: visible !important; }
-          .qr-print-sheet { display: block !important; position: absolute; inset: 0; padding: 24px; background: #fff; }
-          @page { margin: 10mm; }
+          .qr-print-sheet {
+            display: block !important;
+            position: absolute;
+            inset: 0;
+            padding: 10mm 12mm;
+            background: #fff;
+            font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          @page { margin: 8mm; }
         }
+        .qr-print-sheet { font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
+        .qr-print-sheet .qr-sheet-header {
+          display: flex; justify-content: space-between; align-items: center;
+          background: #0F172A; color: #fff; border-radius: 8px;
+          padding: 12px 16px; margin-bottom: 14px;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        .qr-print-sheet .qr-sheet-header h1 { font-size: 15pt; margin: 0; font-weight: 700; }
+        .qr-print-sheet .qr-sheet-header .qr-sheet-sub { font-size: 9pt; margin: 3px 0 0; color: #CBD5E1; }
+        .qr-print-sheet .qr-sheet-header .qr-sheet-meta { text-align: right; font-size: 8.5pt; color: #CBD5E1; }
+        .qr-print-sheet .qr-sheet-header .qr-sheet-meta p { margin: 2px 0; }
+        .qr-print-sheet .qr-residente {
+          display: flex; justify-content: space-between; align-items: center;
+          background: #F1F5F9; border-radius: 6px;
+          padding: 6px 10px; margin: 10px 0 2px;
+          font-weight: 700; font-size: 10.5pt; color: #0F172A;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
+          page-break-after: avoid;
+        }
+        .qr-print-sheet .qr-residente .qr-residente-count { font-weight: 400; font-size: 8pt; color: #64748B; }
+        .qr-print-sheet .qr-fila {
+          display: flex; justify-content: space-between; align-items: center; gap: 12px;
+          padding: 7px 10px; border-bottom: 1px solid #E2E8F0;
+          page-break-inside: avoid;
+        }
+        .qr-print-sheet .qr-fila-info { min-width: 0; }
+        .qr-print-sheet .qr-fila .qr-med { margin: 0; font-size: 9.5pt; color: #0F172A; }
+        .qr-print-sheet .qr-fila .qr-trat { margin: 2px 0 0; font-size: 8pt; color: #475569; }
+        .qr-print-sheet .qr-fila .qr-checks { margin: 5px 0 0; font-size: 8pt; color: #64748B; letter-spacing: 0.02em; }
+        .qr-print-sheet .qr-fila .qr-celda { flex-shrink: 0; width: 22mm; height: 22mm; }
+        .qr-print-sheet .qr-fila .qr-celda img { width: 22mm; height: 22mm; display: block; }
+        .qr-print-sheet .qr-sheet-pie { margin-top: 14px; font-size: 7.5pt; color: #94A3B8; }
       `}</style>
     </>
   );

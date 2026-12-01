@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
-import { ReactPptxViewer } from '@extend-ai/react-pptx';
+import { ReactPptxViewer, setWasmSource } from '@extend-ai/react-pptx';
 import '@extend-ai/react-pptx/styles.css';
+import wasmUrl from '@extend-ai/react-pptx/pptx_wasm_bg.wasm?url';
 import { downloadFromWasabi, getWasabiBlob } from '../lib/wasabi';
+
+void setWasmSource(wasmUrl);
 
 interface PptxPreviewProps {
   wasabiKey: string;
@@ -10,10 +13,16 @@ interface PptxPreviewProps {
   allowDownload?: boolean;
 }
 
+const MIME_BY_EXT: Record<string, string> = {
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
 export default function PptxPreview({ wasabiKey, filename, allowDownload = false }: PptxPreviewProps) {
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -21,33 +30,52 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
     setLoading(true);
     setError('');
 
+    const timeout = window.setTimeout(() => {
+      if (!cancelled) setError('La carga está tardando demasiado. Comprueba tu conexión e inténtalo de nuevo.');
+    }, 45000);
+
     getWasabiBlob(wasabiKey)
       .then((blob) => {
         if (cancelled) return;
         const safeFilename = filename || 'presentacion.pptx';
-        const isLegacyPowerPoint = /\.ppt$/i.test(safeFilename);
-        const contentType = isLegacyPowerPoint
-          ? 'application/vnd.ms-powerpoint'
-          : 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-        setFile(new File([blob], safeFilename, { type: contentType }));
+        const ext = /\.ppt$/i.test(safeFilename) ? 'ppt' : 'pptx';
+        setFile(new File([blob], safeFilename, { type: MIME_BY_EXT[ext] }));
       })
       .catch(() => {
-        if (!cancelled) setError('No se pudo cargar la presentación.');
+        if (!cancelled) setError('No se pudo cargar la presentación. Comprueba tu conexión e inténtalo de nuevo.');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          window.clearTimeout(timeout);
+          setLoading(false);
+        }
       });
 
-    return () => { cancelled = true; };
-  }, [wasabiKey, filename]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [wasabiKey, filename, retryCount]);
 
-  if (loading) return <div className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: '#64748B' }}><Loader2 size={20} className="animate-spin" /> Cargando presentación...</div>;
-  if (error) return (
-    <div className="flex flex-col items-center justify-center gap-4 rounded-xl p-8 text-sm text-center" style={{ backgroundColor: '#FEF2F2', color: '#B91C1C' }}>
-      <div className="flex items-center gap-2"><AlertCircle size={18} /> {error}</div>
-      {allowDownload && <button onClick={() => void downloadFromWasabi(wasabiKey, filename || 'presentacion.pptx')} className="rounded-lg px-4 py-2 font-medium cursor-pointer" style={{ backgroundColor: '#B91C1C', color: '#FFFFFF' }}>Descargar presentación</button>}
-    </div>
-  );
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 py-16 text-sm" style={{ color: '#64748B' }}>
+        <Loader2 size={22} className="animate-spin" />
+        Cargando presentación...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 rounded-xl p-8 text-sm text-center" style={{ backgroundColor: '#FEF2F2', color: '#B91C1C' }}>
+        <div className="flex items-center gap-2"><AlertCircle size={18} /> {error}</div>
+        <button onClick={() => setRetryCount((count) => count + 1)} className="rounded-lg px-4 py-2 font-medium cursor-pointer" style={{ backgroundColor: '#B91C1C', color: '#FFFFFF' }}>Reintentar</button>
+        {allowDownload && <button onClick={() => void downloadFromWasabi(wasabiKey, filename || 'presentacion.pptx')} className="rounded-lg px-4 py-2 font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#B91C1C', border: '1px solid #FECACA' }}>Descargar presentación</button>}
+      </div>
+    );
+  }
+
   if (!file) return null;
 
   const formatHint = /\.ppt$/i.test(file.name) ? 'ppt' : 'pptx';
@@ -61,7 +89,7 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
         defaultZoom="fit-width"
         showToolbar
         showThumbnails
-        onError={(viewerError) => setError(`No se puede previsualizar este archivo (${viewerError.code}).`)}
+        onError={(viewerError) => setError(`No se puede previsualizar este archivo (${viewerError.code}). Puede que esté dañado, protegido con contraseña o use una función no compatible.`)}
         renderError={(viewerError) => <div className="p-6 text-sm" style={{ color: '#B91C1C' }}>No se puede previsualizar este archivo ({viewerError.code}). Puede que esté dañado, protegido con contraseña o use una función no compatible.</div>}
       />
     </div>

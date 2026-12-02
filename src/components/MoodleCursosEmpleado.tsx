@@ -72,6 +72,10 @@ function normalizeExternalUrl(value: string): string | null {
   try { const url = new URL(candidate); return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null; } catch { return null; }
 }
 
+function isPowerPointContent(content: Pick<Contenido, 'tipo' | 'nombre_archivo'>): boolean {
+  return content.tipo === 'powerpoint' || /\.pptx?$/i.test(content.nombre_archivo ?? '');
+}
+
 interface MoodleCursosEmpleadoProps {
   theme: SocietyTheme;
   onOpenExams?: () => void;
@@ -158,7 +162,7 @@ export default function MoodleCursosEmpleado({ theme, onOpenExams }: MoodleCurso
   };
 
   useEffect(() => {
-    if (!activeContenido || activeContenido.tipo !== 'pdf' || !activeContenido.wasabi_key) {
+    if (!activeContenido || isPowerPointContent(activeContenido) || activeContenido.tipo !== 'pdf' || !activeContenido.wasabi_key) {
       setPdfUrl(null);
       setPdfLoading(false);
       return;
@@ -262,7 +266,8 @@ export default function MoodleCursosEmpleado({ theme, onOpenExams }: MoodleCurso
 
   // Contenido viewer
   if (activeContenido) {
-    const cfg = tipoConfig[activeContenido.tipo] ?? tipoConfig.texto;
+    const effectiveTipo = isPowerPointContent(activeContenido) ? 'powerpoint' : activeContenido.tipo;
+    const cfg = tipoConfig[effectiveTipo] ?? tipoConfig.texto;
     const Icon = cfg.icon;
     const prog = progreso.get(activeContenido.id);
     const isDone = !!prog?.completado_at;
@@ -304,7 +309,7 @@ export default function MoodleCursosEmpleado({ theme, onOpenExams }: MoodleCurso
             {activeContenido.tipo === 'enlace' && activeContenido.url_externa && (
               <a href={normalizeExternalUrl(activeContenido.url_externa) ?? '#'} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium cursor-pointer" style={{ backgroundColor: theme.primary, color: '#FFFFFF' }}><LinkIcon size={16} /> Abrir enlace externo</a>
             )}
-            {activeContenido.tipo === 'pdf' && activeContenido.wasabi_key && (
+            {effectiveTipo === 'pdf' && activeContenido.wasabi_key && (
               <div className="space-y-3">
                 {pdfLoading && <div className="flex justify-center py-10"><Loader2 size={24} className="animate-spin" style={{ color: theme.primary }} /></div>}
                 {pdfUrl && <iframe title={activeContenido.nombre_archivo ?? activeContenido.titulo} src={pdfUrl} className="w-full h-[min(72vh,720px)] rounded-xl" style={{ border: `1px solid ${theme.border}` }} />}
@@ -314,7 +319,7 @@ export default function MoodleCursosEmpleado({ theme, onOpenExams }: MoodleCurso
                 </div>
               </div>
             )}
-            {activeContenido.tipo === 'powerpoint' && activeContenido.wasabi_key && (
+            {effectiveTipo === 'powerpoint' && activeContenido.wasabi_key && (
               <div className="space-y-3">
                 <PptxPreview wasabiKey={activeContenido.wasabi_key} filename={activeContenido.nombre_archivo} allowDownload={activeContenido.descargable} />
                 <div className="flex items-center justify-between gap-3 flex-wrap">

@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.2';
+export const APP_VERSION = 'v1.0.6';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -25,6 +25,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Cálculo correcto de turnos nocturnos consecutivos',
       'Horas totales mostradas en el día de la salida del turno',
+    ],
+  },
+  {
+    version: 'v1.0.6',
+    date: '2026-12-02',
+    changes: [
+      'Actualización general del portal y renovación del identificador de versión',
+      'Mejoras en la actualización de archivos almacenados en caché',
     ],
   },
 ];

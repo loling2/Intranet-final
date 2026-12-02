@@ -288,7 +288,14 @@ export async function downloadFromWasabi(key: string, filename: string): Promise
   if (!resp.ok) throw new Error(`Error al descargar el archivo (${resp.status})`);
   const blob = await resp.blob();
   const ext = filename.split('.').pop()?.toLowerCase();
-  const mimeByExt: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+  const mimeByExt: Record<string, string> = {
+    pdf: 'application/pdf',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  };
   const finalBlob = new Blob([blob], { type: mimeByExt[ext ?? ''] ?? blob.type ?? 'application/octet-stream' });
   const blobUrl = URL.createObjectURL(finalBlob);
   const a = document.createElement('a');

@@ -22,6 +22,7 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [viewerErrorCode, setViewerErrorCode] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
@@ -29,6 +30,7 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
     setFile(null);
     setLoading(true);
     setError('');
+    setViewerErrorCode(null);
 
     const timeout = window.setTimeout(() => {
       if (!cancelled) setError('La carga está tardando demasiado. Comprueba tu conexión e inténtalo de nuevo.');
@@ -71,7 +73,7 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
       <div className="flex flex-col items-center justify-center gap-4 rounded-xl p-8 text-sm text-center" style={{ backgroundColor: '#FEF2F2', color: '#B91C1C' }}>
         <div className="flex items-center gap-2"><AlertCircle size={18} /> {error}</div>
         <button onClick={() => setRetryCount((count) => count + 1)} className="rounded-lg px-4 py-2 font-medium cursor-pointer" style={{ backgroundColor: '#B91C1C', color: '#FFFFFF' }}>Reintentar</button>
-        {allowDownload && <button onClick={() => void downloadFromWasabi(wasabiKey, filename || 'presentacion.pptx')} className="rounded-lg px-4 py-2 font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#B91C1C', border: '1px solid #FECACA' }}>Descargar presentación</button>}
+        {(allowDownload || viewerErrorCode === 'parse-failed') && <button onClick={() => void downloadFromWasabi(wasabiKey, filename || 'presentacion.pptx')} className="rounded-lg px-4 py-2 font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#B91C1C', border: '1px solid #FECACA' }}>Descargar presentación</button>}
       </div>
     );
   }
@@ -89,11 +91,14 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
         defaultZoom="fit-width"
         showToolbar
         showThumbnails
-        onError={(viewerError) => setError(
-          viewerError.code === 'parse-failed'
-            ? 'La presentación es válida, pero contiene elementos interactivos que este visor web no puede interpretar. Descárgala para abrirla con PowerPoint.'
-            : `No se puede previsualizar este archivo (${viewerError.code}). Comprueba que no esté protegido con contraseña o uses una función no compatible.`
-        )}
+        onError={(viewerError) => {
+          setViewerErrorCode(viewerError.code);
+          setError(
+            viewerError.code === 'parse-failed'
+              ? 'La presentación es válida, pero contiene elementos interactivos que este visor web no puede interpretar. Puedes descargarla para abrirla con PowerPoint.'
+              : `No se puede previsualizar este archivo (${viewerError.code}). Comprueba que no esté protegido con contraseña o uses una función no compatible.`
+          );
+        }}
         renderError={(viewerError) => (
           <div className="p-6 text-sm text-center" style={{ color: '#B91C1C' }}>
             {viewerError.code === 'parse-failed'

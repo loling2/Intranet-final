@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.7';
+export const APP_VERSION = 'v1.0.8';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -41,6 +41,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Mensaje claro cuando una presentación interactiva no puede previsualizarse en el navegador',
       'Descarga conservada como alternativa para abrirla con PowerPoint',
+    ],
+  },
+  {
+    version: 'v1.0.8',
+    date: '2026-12-02',
+    changes: [
+      'Descarga visible cuando el visor no puede interpretar una presentación válida',
+      'Corrección del manifiesto para aplicar correctamente el nombre Portal de Empleados Resican',
     ],
   },
 ];

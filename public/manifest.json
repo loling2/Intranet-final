@@ -1,7 +1,7 @@
 {
-  "name": "Portal de Empleados - Gerontalia",
-  "short_name": "Portal Gerontalia",
-  "description": "Sistema de fichajes y gestion de correcciones para Gerontalia",
+  "name": "Portal de Empleados Resican",
+  "short_name": "Portal Resican",
+  "description": "Portal de empleados Resican"
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",

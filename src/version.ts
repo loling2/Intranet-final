@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.6';
+export const APP_VERSION = 'v1.0.7';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -33,6 +33,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Actualización general del portal y renovación del identificador de versión',
       'Mejoras en la actualización de archivos almacenados en caché',
+    ],
+  },
+  {
+    version: 'v1.0.7',
+    date: '2026-12-02',
+    changes: [
+      'Mensaje claro cuando una presentación interactiva no puede previsualizarse en el navegador',
+      'Descarga conservada como alternativa para abrirla con PowerPoint',
     ],
   },
 ];

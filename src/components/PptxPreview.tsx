@@ -89,8 +89,18 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
         defaultZoom="fit-width"
         showToolbar
         showThumbnails
-        onError={(viewerError) => setError(`No se puede previsualizar este archivo (${viewerError.code}). Puede que esté dañado, protegido con contraseña o use una función no compatible.`)}
-        renderError={(viewerError) => <div className="p-6 text-sm" style={{ color: '#B91C1C' }}>No se puede previsualizar este archivo ({viewerError.code}). Puede que esté dañado, protegido con contraseña o use una función no compatible.</div>}
+        onError={(viewerError) => setError(
+          viewerError.code === 'parse-failed'
+            ? 'La presentación es válida, pero contiene elementos interactivos que este visor web no puede interpretar. Descárgala para abrirla con PowerPoint.'
+            : `No se puede previsualizar este archivo (${viewerError.code}). Comprueba que no esté protegido con contraseña o uses una función no compatible.`
+        )}
+        renderError={(viewerError) => (
+          <div className="p-6 text-sm text-center" style={{ color: '#B91C1C' }}>
+            {viewerError.code === 'parse-failed'
+              ? 'La presentación es válida, pero contiene elementos interactivos que este visor web no puede interpretar.'
+              : `No se puede previsualizar este archivo (${viewerError.code}).`}
+          </div>
+        )}
       />
     </div>
   );

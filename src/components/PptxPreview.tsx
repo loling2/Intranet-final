@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { AlertCircle, Loader2 } from 'lucide-react';
-import { ReactPptxViewer, setWasmSource } from '@extend-ai/react-pptx';
+import { useEffect, useRef, useState } from 'react';
+import { AlertCircle, ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2 } from 'lucide-react';
+import { ReactPptxViewer, setWasmSource, type PptxViewerController } from '@extend-ai/react-pptx';
 import '@extend-ai/react-pptx/styles.css';
 import wasmUrl from '@extend-ai/react-pptx/pptx_wasm_bg.wasm?url';
 import { downloadFromWasabi, getWasabiBlob } from '../lib/wasabi';
@@ -23,7 +23,19 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [viewerErrorCode, setViewerErrorCode] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<PptxViewerController | null>(null);
+
+  useEffect(() => {
+    const syncFullscreenState = (): void => {
+      setIsFullscreen(document.fullscreenElement === previewRef.current);
+    };
+
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreenState);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,15 +94,79 @@ export default function PptxPreview({ wasabiKey, filename, allowDownload = false
 
   const formatHint = /\.ppt$/i.test(file.name) ? 'ppt' : 'pptx';
 
+  const toggleFullscreen = async (): Promise<void> => {
+    if (document.fullscreenElement === previewRef.current) {
+      await document.exitFullscreen();
+      return;
+    }
+
+    if (isFullscreen) {
+      setIsFullscreen(false);
+      return;
+    }
+
+    if (previewRef.current?.requestFullscreen) {
+      try {
+        await previewRef.current.requestFullscreen();
+      } catch {
+        setIsFullscreen(true);
+      }
+      return;
+    }
+
+    setIsFullscreen(true);
+  };
+
   return (
-    <div className="pptx-preview h-[min(72vh,760px)] min-h-[420px] overflow-hidden rounded-xl" style={{ backgroundColor: '#E2E8F0' }}>
+    <div
+      ref={previewRef}
+      className={`pptx-preview relative min-h-[420px] overflow-hidden ${isFullscreen ? 'fixed inset-0 z-[100] h-screen w-screen rounded-none' : 'h-[min(72vh,760px)] rounded-xl'}`}
+      style={{ backgroundColor: '#E2E8F0' }}
+    >
+      <button
+        type="button"
+        onClick={() => void toggleFullscreen()}
+        className="absolute right-3 top-3 z-20 flex h-10 w-10 items-center justify-center rounded-lg shadow-md transition hover:scale-105"
+        style={{ backgroundColor: '#0F172A', color: '#FFFFFF' }}
+        aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Ver en pantalla completa'}
+        title={isFullscreen ? 'Salir de pantalla completa' : 'Ver en pantalla completa'}
+      >
+        {isFullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+      </button>
+      {isFullscreen && (
+        <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-xl px-3 py-2 shadow-lg" style={{ backgroundColor: 'rgba(15, 23, 42, 0.92)' }}>
+          <button
+            type="button"
+            onClick={() => void viewerRef.current?.previous()}
+            className="flex h-11 w-11 items-center justify-center rounded-lg transition hover:bg-white/20"
+            style={{ color: '#FFFFFF' }}
+            aria-label="Diapositiva anterior"
+            title="Diapositiva anterior"
+          >
+            <ChevronLeft size={26} />
+          </button>
+          <span className="px-2 text-sm font-medium" style={{ color: '#FFFFFF' }}>Navegación</span>
+          <button
+            type="button"
+            onClick={() => void viewerRef.current?.next()}
+            className="flex h-11 w-11 items-center justify-center rounded-lg transition hover:bg-white/20"
+            style={{ color: '#FFFFFF' }}
+            aria-label="Siguiente diapositiva"
+            title="Siguiente diapositiva"
+          >
+            <ChevronRight size={26} />
+          </button>
+        </div>
+      )}
       <ReactPptxViewer
+        ref={viewerRef}
         source={file}
         parseOptions={{ formatHint }}
         mode="continuous"
         defaultZoom="fit-width"
         showToolbar
         showThumbnails
+        onReady={(controller) => { viewerRef.current = controller; }}
         onError={(viewerError) => {
           setViewerErrorCode(viewerError.code);
           setError(

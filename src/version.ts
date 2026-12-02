@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.8';
+export const APP_VERSION = 'v1.0.9';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -49,6 +49,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Descarga visible cuando el visor no puede interpretar una presentación válida',
       'Corrección del manifiesto para aplicar correctamente el nombre Portal de Empleados Resican',
+    ],
+  },
+  {
+    version: 'v1.0.9',
+    date: '2026-12-02',
+    changes: [
+      'Modo de pantalla completa para visualizar presentaciones en móviles',
+      'Botones grandes de navegación entre diapositivas en pantalla completa',
     ],
   },
 ];

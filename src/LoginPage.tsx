@@ -2974,6 +2974,20 @@ useEffect(() => {
         if (fichCount && fichCount > 0) badges['fichajes'] = fichCount;
       }
 
+      const notifBase = () => supabase
+        .from('notificaciones_empleado')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', resolvedUserId)
+        .eq('leida', false);
+
+      const { count: formacionNotifCount } = await notifBase().eq('tipo', 'formacion');
+      if (formacionNotifCount && formacionNotifCount > 0) badges['formacion'] = formacionNotifCount;
+
+      const { count: docNotifCount } = await notifBase().eq('tipo', 'documento');
+      if (docNotifCount && docNotifCount > 0) {
+        badges['misdocumentos'] = (badges['misdocumentos'] ?? 0) + docNotifCount;
+      }
+
       setTabBadges(badges);
     })();
   }, [impersonatingUserId, email]);
@@ -2993,6 +3007,16 @@ useEffect(() => {
         { user_id: resolvedUserId, tab_id: tabId, last_seen_at: new Date().toISOString() },
         { onConflict: 'user_id,tab_id' }
       );
+      const notifTipo = tabId === 'formacion' ? 'formacion' : tabId === 'misdocumentos' ? 'documento' : null;
+      if (notifTipo) {
+        await supabase
+          .from('notificaciones_empleado')
+          .update({ leida: true })
+          .eq('user_id', resolvedUserId)
+          .eq('tipo', notifTipo)
+          .eq('leida', false);
+        setNotifications((prev) => prev.map((n) => (n.tipo === notifTipo ? { ...n, leida: true } : n)));
+      }
     })();
   };
 
@@ -3181,10 +3205,14 @@ useEffect(() => {
                           >
                             <div
                               className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"
-                              style={{ backgroundColor: n.tipo === 'nomina' ? '#DBEAFE' : '#D1FAE5' }}
+                              style={{ backgroundColor: n.tipo === 'nomina' ? '#DBEAFE' : n.tipo === 'formacion' ? '#F0FDFA' : n.tipo === 'documento' ? '#FEF3C7' : '#D1FAE5' }}
                             >
                               {n.tipo === 'nomina'
                                 ? <Zap size={12} style={{ color: '#1D4ED8' }} />
+                                : n.tipo === 'formacion'
+                                ? <GraduationCap size={12} style={{ color: '#0D9488' }} />
+                                : n.tipo === 'documento'
+                                ? <FileText size={12} style={{ color: '#B45309' }} />
                                 : <ShieldCheck size={12} style={{ color: '#065F46' }} />
                               }
                             </div>

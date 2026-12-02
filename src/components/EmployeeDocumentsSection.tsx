@@ -126,6 +126,7 @@ export default function EmployeeDocumentsSection({ employeeId, employeeNombre, s
     setUploading(true);
     setUploadError('');
     const failedFiles: string[] = [];
+    let uploadedCount = 0;
 
     for (const file of files) {
       try {
@@ -144,6 +145,7 @@ export default function EmployeeDocumentsSection({ employeeId, employeeNombre, s
           subido_por_nombre: profile.nombre,
         });
         if (error) throw error;
+        uploadedCount++;
 
         await writeAuditLog({
           evento: 'employee_doc_upload',
@@ -160,6 +162,19 @@ export default function EmployeeDocumentsSection({ employeeId, employeeNombre, s
 
     if (failedFiles.length > 0) {
       setUploadError(`No se pudieron subir: ${failedFiles.join(', ')}`);
+    }
+    if (uploadedCount > 0 && activeFolder === 'publica') {
+      const { data: emp } = await supabase.from('empleados').select('user_id').eq('id', employeeId).maybeSingle();
+      if (emp?.user_id) {
+        await supabase.rpc('notificar_empleados', {
+          p_user_ids: [emp.user_id],
+          p_tipo: 'documento',
+          p_titulo: 'Nuevo documento disponible',
+          p_descripcion: files.length === 1
+            ? `Se ha subido "${files[0].name}" a tu carpeta Publica de Mis Documentos.`
+            : `Se han subido ${uploadedCount} documentos nuevos a tu carpeta Publica de Mis Documentos.`,
+        });
+      }
     }
     await loadDocs();
     setUploading(false);

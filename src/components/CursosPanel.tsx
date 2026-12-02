@@ -405,6 +405,18 @@ export default function CursosPanel() {
       const rows = employeeIds.map((empId) => ({ curso_id: selectedCurso.id, empleado_id: empId }));
       const { error: err } = await supabase.from('moodle_asignaciones').insert(rows);
       if (err) { if (err.code === '23505') setError('Uno o mas empleados ya tienen este curso.'); else throw err; }
+      else {
+        const { data: empsConUser } = await supabase.from('empleados').select('user_id').in('id', employeeIds).not('user_id', 'is', null);
+        const userIds = (empsConUser ?? []).map((e: { user_id: string }) => e.user_id).filter(Boolean);
+        if (userIds.length > 0) {
+          await supabase.rpc('notificar_empleados', {
+            p_user_ids: userIds,
+            p_tipo: 'formacion',
+            p_titulo: 'Nuevo curso asignado',
+            p_descripcion: `Se te ha asignado el curso "${selectedCurso.nombre}". Abre la pestana Formacion para empezarlo.`,
+          });
+        }
+      }
 
       if (selectedCurso.examen_id) {
         const { data: emps } = await supabase.from('empleados').select('id, nombre, dni').in('id', employeeIds);

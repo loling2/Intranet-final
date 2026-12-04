@@ -269,6 +269,11 @@ Deno.serve(async (req: Request) => {
 
     // ── set_pin ───────────────────────────────────────────────────────────────
     if (action === "set_pin") {
+      if (pin !== undefined && (typeof pin !== "string" || !/^[0-9]{4,6}$/.test(pin))) {
+        return new Response(JSON.stringify({ error: "El PIN debe tener entre 4 y 6 digitos" }), {
+          status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       const pinValue = pin ?? Math.floor(1000 + Math.random() * 9000).toString();
 
       // Check if PIN is already used by another active user
@@ -288,7 +293,7 @@ Deno.serve(async (req: Request) => {
 
       const { error } = await supabaseAdmin
         .from("user_profiles")
-        .update({ pin: pinValue })
+        .update({ pin: pinValue, pin_created_at: new Date().toISOString() })
         .eq("id", userId);
       if (error) throw error;
       return new Response(JSON.stringify({ ok: true, pin: pinValue }), {

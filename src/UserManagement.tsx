@@ -477,9 +477,8 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
   };
 
   const handleGeneratePin = () => {
-    const p = generatePin();
-    setPin(p);
-    handleSetPin(p);
+    setPin(generatePin());
+    setError('');
   };
 
   const toggleSociety = (id: string) =>

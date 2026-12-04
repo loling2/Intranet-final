@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.9';
+export const APP_VERSION = 'v1.0.10';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -57,6 +57,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Modo de pantalla completa para visualizar presentaciones en móviles',
       'Botones grandes de navegación entre diapositivas en pantalla completa',
+    ],
+  },
+  {
+    version: 'v1.0.10',
+    date: '2026-12-04',
+    changes: [
+      'Los PIN de fichaje ahora funcionan igual en todos los puntos de fichaje (kiosco, movilidad y web)',
+      'Confirmación previa antes de guardar un PIN generado automáticamente',
     ],
   },
 ];

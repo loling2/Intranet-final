@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.10';
+export const APP_VERSION = 'v1.0.11';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -57,6 +57,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Modo de pantalla completa para visualizar presentaciones en móviles',
       'Botones grandes de navegación entre diapositivas en pantalla completa',
+    ],
+  },
+  {
+    version: 'v1.0.11',
+    date: '2026-12-04',
+    changes: [
+      'PIN de fichaje únicos: no puede repetirse entre personas aunque sean de sociedades distintas',
+      'La generación automática descarta los PIN ya en uso antes de proponer uno',
     ],
   },
   {

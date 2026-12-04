@@ -476,9 +476,33 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
     finally { setLoading(false); }
   };
 
-  const handleGeneratePin = () => {
-    setPin(generatePin());
+  const handleGeneratePin = async () => {
     setError('');
+    try {
+      const { data: usadosPerfiles, error: errP } = await supabase
+        .from('user_profiles')
+        .select('pin')
+        .not('pin', 'is', null)
+        .eq('activo', true);
+      if (errP) throw errP;
+      const { data: usadosEmpleados, error: errE } = await supabase
+        .from('empleados')
+        .select('pin')
+        .not('pin', 'is', null)
+        .eq('activo', true);
+      if (errE) throw errE;
+      const ocupados = new Set<string>([
+        ...((usadosPerfiles ?? []) as { pin: string | null }[]).map((r) => r.pin ?? ''),
+        ...((usadosEmpleados ?? []) as { pin: string | null }[]).map((r) => r.pin ?? ''),
+      ]);
+      ocupados.delete('');
+      let candidato = generatePin();
+      for (let i = 0; i < 50 && ocupados.has(candidato); i++) candidato = generatePin();
+      if (ocupados.has(candidato)) { setError('No se pudo generar un PIN disponible. Inténtalo de nuevo.'); return; }
+      setPin(candidato);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Error al generar PIN');
+    }
   };
 
   const toggleSociety = (id: string) =>

@@ -45,6 +45,20 @@ export default function ChangePinModal({ onClose }: Props) {
         return;
       }
 
+      const { data: existingEmp } = await supabase
+        .from('empleados')
+        .select('id')
+        .eq('pin', pin)
+        .eq('activo', true)
+        .neq('user_id', user.id)
+        .maybeSingle();
+
+      if (existingEmp) {
+        setError('PIN no disponible. Este PIN ya está en uso por otra persona. Utiliza uno diferente.');
+        setSaving(false);
+        return;
+      }
+
       const { error: updateErr } = await supabase
         .from('user_profiles')
         .update({ pin, pin_created_at: new Date().toISOString() })

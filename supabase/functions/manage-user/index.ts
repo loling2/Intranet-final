@@ -7,6 +7,32 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Client-Info, Apikey",
 };
 
+async function generatePinDisponible(
+  userId: string,
+  admin: ReturnType<typeof createClient>,
+): Promise<string> {
+  for (let intento = 0; intento < 20; intento++) {
+    const candidato = Math.floor(1000 + Math.random() * 9000).toString();
+    const { data: enPerfiles } = await admin
+      .from("user_profiles")
+      .select("id")
+      .eq("pin", candidato)
+      .eq("activo", true)
+      .neq("id", userId)
+      .maybeSingle();
+    if (enPerfiles) continue;
+    const { data: enEmpleados } = await admin
+      .from("empleados")
+      .select("id")
+      .eq("pin", candidato)
+      .eq("activo", true)
+      .neq("user_id", userId)
+      .maybeSingle();
+    if (!enEmpleados) return candidato;
+  }
+  throw new Error("No se pudo generar un PIN disponible. Inténtalo de nuevo.");
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 200, headers: corsHeaders });
@@ -274,7 +300,7 @@ Deno.serve(async (req: Request) => {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const pinValue = pin ?? Math.floor(1000 + Math.random() * 9000).toString();
+      const pinValue = pin ?? await generatePinDisponible(userId, supabaseAdmin);
 
       // Check if PIN is already used by another active user
       const { data: existingPin } = await supabaseAdmin

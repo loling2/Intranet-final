@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { BookOpen, Plus, X, Trash2, Search, FileText, FileVideo, Presentation, Link as LinkIcon, Type, Upload, Loader2, CheckCircle2, AlertCircle, Users, UserMinus, Clock, Save, Layers, Lock, Eye, EyeOff, ChevronDown, ChevronRight, GripVertical, FileQuestion, Building2, MapPin } from 'lucide-react';
+import { BookOpen, Plus, X, Trash2, Search, FileText, FileVideo, Presentation, Link as LinkIcon, Type, Upload, Loader2, CheckCircle2, AlertCircle, Users, UserMinus, Clock, Save, Pencil, Layers, Lock, Eye, EyeOff, ChevronDown, ChevronRight, GripVertical, FileQuestion, Building2, MapPin } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import PptxPreview from './PptxPreview';
 import { ensureMoodleCursoFolder, uploadMoodleFile, sanitizeSlug, downloadFromWasabi, getWasabiBlobUrl } from '../lib/wasabi';
@@ -67,6 +67,10 @@ function normalizeExternalUrl(value: string): string | null {
   } catch { return null; }
 }
 
+function isUploadContentType(tipo: Contenido['tipo']): boolean {
+  return tipo === 'pdf' || tipo === 'word' || tipo === 'powerpoint' || tipo === 'video';
+}
+
 export default function CursosPanel() {
   const [cursos, setCursos] = useState<Curso[]>([]);
   const [loadingCursos, setLoadingCursos] = useState(true);
@@ -94,6 +98,7 @@ export default function CursosPanel() {
   const [savingModulo, setSavingModulo] = useState(false);
 
   const [showContenidoModal, setShowContenidoModal] = useState(false);
+  const [editingContenido, setEditingContenido] = useState<Contenido | null>(null);
   const [contenidoModuloId, setContenidoModuloId] = useState<string | null>(null);
   const [contenidoForm, setContenidoForm] = useState<{ titulo: string; tipo: Contenido['tipo']; contenido_texto: string; url_externa: string; duracion_minutos: string; es_obligatorio: boolean; visible_empleado: boolean; descargable: boolean }>({ titulo: '', tipo: 'texto', contenido_texto: '', url_externa: '', duracion_minutos: '0', es_obligatorio: true, visible_empleado: true, descargable: false });
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -276,8 +281,26 @@ export default function CursosPanel() {
 
   // Contenido
   const openNewContenido = (moduloId: string) => {
+    setEditingContenido(null);
     setContenidoModuloId(moduloId);
     setContenidoForm({ titulo: '', tipo: 'texto', contenido_texto: '', url_externa: '', duracion_minutos: '0', es_obligatorio: true, visible_empleado: true, descargable: false });
+    setUploadFile(null);
+    setShowContenidoModal(true); setError('');
+  };
+
+  const openEditContenido = (contenido: Contenido) => {
+    setEditingContenido(contenido);
+    setContenidoModuloId(contenido.modulo_id);
+    setContenidoForm({
+      titulo: contenido.titulo,
+      tipo: contenido.tipo,
+      contenido_texto: contenido.contenido_texto ?? '',
+      url_externa: contenido.url_externa ?? '',
+      duracion_minutos: String(contenido.duracion_minutos ?? 0),
+      es_obligatorio: contenido.es_obligatorio,
+      visible_empleado: contenido.visible_empleado,
+      descargable: contenido.descargable,
+    });
     setUploadFile(null);
     setShowContenidoModal(true); setError('');
   };
@@ -295,25 +318,26 @@ export default function CursosPanel() {
   const handleSaveContenido = async () => {
     if (!selectedCurso || !contenidoModuloId) return;
     if (!contenidoForm.titulo.trim()) { setError('El titulo es obligatorio.'); return; }
+    const duration = contenidoForm.duracion_minutos.trim() === '' ? 0 : Number.parseInt(contenidoForm.duracion_minutos, 10);
+    if (!Number.isInteger(duration) || duration < 0) { setError('La duracion debe ser un numero entero igual o mayor que 0.'); return; }
     const externalUrl = contenidoForm.tipo === 'enlace' ? normalizeExternalUrl(contenidoForm.url_externa) : null;
     if (contenidoForm.tipo === 'enlace' && !externalUrl) { setError('Escribe una URL valida.'); return; }
-    if ((contenidoForm.tipo === 'pdf' || contenidoForm.tipo === 'word' || contenidoForm.tipo === 'powerpoint' || contenidoForm.tipo === 'video') && !uploadFile) { setError('Debes seleccionar un archivo.'); return; }
+    const isFileType = isUploadContentType(contenidoForm.tipo);
+    if (!editingContenido && isFileType && !uploadFile) { setError('Debes seleccionar un archivo.'); return; }
+    if (editingContenido && isFileType && !uploadFile && !editingContenido.wasabi_key) { setError('Debes seleccionar un archivo.'); return; }
     setSavingContenido(true); setError('');
     try {
-      let wasabiKey: string | null = null;
-      let nombreArchivo: string | null = null;
-      let tamanoBytes: number | null = null;
-      if ((contenidoForm.tipo === 'pdf' || contenidoForm.tipo === 'word' || contenidoForm.tipo === 'powerpoint' || contenidoForm.tipo === 'video') && uploadFile) {
+      let wasabiKey: string | null = isFileType ? editingContenido?.wasabi_key ?? null : null;
+      let nombreArchivo: string | null = isFileType ? editingContenido?.nombre_archivo ?? null : null;
+      let tamanoBytes: number | null = isFileType ? editingContenido?.tamano_bytes ?? null : null;
+      if (isFileType && uploadFile) {
         setUploading(true);
         wasabiKey = await uploadMoodleFile(uploadFile, selectedCurso.wasabi_prefix);
         setUploading(false);
         nombreArchivo = uploadFile.name;
         tamanoBytes = uploadFile.size;
       }
-      const moduloContenidos = contenidos.filter((c) => c.modulo_id === contenidoModuloId);
       const payload = {
-        curso_id: selectedCurso.id,
-        modulo_id: contenidoModuloId,
         titulo: contenidoForm.titulo.trim(),
         tipo: contenidoForm.tipo,
         contenido_texto: contenidoForm.tipo === 'texto' || contenidoForm.tipo === 'diapositivas' ? contenidoForm.contenido_texto.trim() : null,
@@ -321,17 +345,24 @@ export default function CursosPanel() {
         url_externa: externalUrl,
         nombre_archivo: nombreArchivo,
         tamano_bytes: tamanoBytes,
-        orden: moduloContenidos.length,
-        duracion_minutos: parseInt(contenidoForm.duracion_minutos) || 0,
+        duracion_minutos: duration,
         es_obligatorio: contenidoForm.es_obligatorio,
         visible_empleado: contenidoForm.visible_empleado,
         descargable: contenidoForm.descargable,
       };
-      const { error: err } = await supabase.from('moodle_contenido').insert(payload);
-      if (err) throw err;
+      if (editingContenido) {
+        const { error: err } = await supabase.from('moodle_contenido').update(payload).eq('id', editingContenido.id);
+        if (err) throw err;
+      } else {
+        const moduloContenidos = contenidos.filter((c) => c.modulo_id === contenidoModuloId);
+        const { error: err } = await supabase.from('moodle_contenido').insert({ ...payload, curso_id: selectedCurso.id, modulo_id: contenidoModuloId, orden: moduloContenidos.length });
+        if (err) throw err;
+      }
       setShowContenidoModal(false);
+      setEditingContenido(null);
+      setUploadFile(null);
       await loadModulos(selectedCurso.id);
-      setSuccessMsg('Contenido anadido.'); setTimeout(() => setSuccessMsg(''), 2500);
+      setSuccessMsg(editingContenido ? 'Contenido actualizado.' : 'Contenido anadido.'); setTimeout(() => setSuccessMsg(''), 2500);
     } catch (err: unknown) { setError(err instanceof Error ? err.message : 'Error al guardar'); }
     finally { setSavingContenido(false); setUploading(false); }
   };
@@ -528,7 +559,7 @@ export default function CursosPanel() {
                   <div className="w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: 'linear-gradient(135deg, #0D9488, #0F766E)' }}><BookOpen size={20} style={{ color: '#FFFFFF' }} /></div>
                   <div className="flex items-center gap-1">
                     <button onClick={(e) => { e.stopPropagation(); handleToggleCursoVisibility(curso); }} className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: curso.visible_empleado ? '#F0FDFA' : '#F1F5F9', color: curso.visible_empleado ? '#0D9488' : '#64748B' }} title={curso.visible_empleado ? 'Ocultar curso a empleados' : 'Hacer visible para empleados'}>{curso.visible_empleado ? <Eye size={12} /> : <EyeOff size={12} />}</button>
-                    <button onClick={(e) => { e.stopPropagation(); openEditCurso(curso); }} className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }} title="Editar curso"><Save size={12} /></button>
+                    <button onClick={(e) => { e.stopPropagation(); openEditCurso(curso); }} className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }} title="Editar curso"><Pencil size={12} /></button>
                     <button onClick={(e) => { e.stopPropagation(); handleDeleteCurso(curso); }} className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Eliminar curso"><Trash2 size={12} /></button>
                   </div>
                 </div>
@@ -573,7 +604,7 @@ export default function CursosPanel() {
                                   <p className="text-xs font-semibold truncate" style={{ color: '#0F172A' }}>Modulo {mi + 1}: {m.titulo}</p>
                                   <p className="text-[10px]" style={{ color: '#94A3B8' }}>{modContenidos.length} recurso(s)</p>
                                 </div>
-                                <button onClick={(e) => { e.stopPropagation(); openEditModulo(m); }} className="w-6 h-6 rounded flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }}><Save size={10} /></button>
+                                <button onClick={(e) => { e.stopPropagation(); openEditModulo(m); }} className="w-6 h-6 rounded flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }} title="Editar módulo"><Pencil size={10} /></button>
                                 <button onClick={(e) => { e.stopPropagation(); handleDeleteModulo(m); }} className="w-6 h-6 rounded flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }}><Trash2 size={10} /></button>
                               </div>
                               {expanded && (
@@ -595,10 +626,11 @@ export default function CursosPanel() {
                                             {!c.descargable && c.wasabi_key && <span className="text-[9px] font-medium" style={{ color: '#64748B' }}>No descargable</span>}
                                           </div>
                                         </div>
+                                        <button onClick={() => openEditContenido(c)} title="Editar contenido" className="w-5 h-5 rounded flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }}><Pencil size={9} /></button>
                                         {c.wasabi_key && <button onClick={() => handlePreviewContenido(c)} className="text-[9px] font-medium px-1.5 py-0.5 rounded cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }}>Ver</button>}
                                         {c.wasabi_key && c.descargable && <button onClick={() => handleDownloadContenido(c)} className="text-[9px] font-medium px-1.5 py-0.5 rounded cursor-pointer" style={{ backgroundColor: '#F0FDFA', color: '#0D9488' }}>Descargar</button>}
                                         {c.url_externa && <a href={normalizeExternalUrl(c.url_externa) ?? '#'} target="_blank" rel="noopener noreferrer" className="text-[9px] font-medium px-1.5 py-0.5 rounded" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }}>Abrir</a>}
-                                        <button onClick={() => handleDeleteContenido(c)} className="w-5 h-5 rounded flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }}><Trash2 size={8} /></button>
+                                        <button onClick={() => handleDeleteContenido(c)} title="Eliminar contenido" className="w-5 h-5 rounded flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }}><Trash2 size={8} /></button>
                                       </div>
                                     );
                                   })}
@@ -620,7 +652,7 @@ export default function CursosPanel() {
                           <div>
                             <p className="text-[11px] font-medium" style={{ color: '#0D9488' }}>{examenes.find((e) => e.id === selectedCurso.examen_id)?.nombre ?? 'Examen vinculado'}</p>
                             <p className="text-[10px] mt-0.5" style={{ color: '#94A3B8' }}>Al completar el 100% de la teoria, el examen se desbloquea automaticamente para los empleados asignados.</p>
-                            <button onClick={() => openEditCurso(selectedCurso)} className="mt-2 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold cursor-pointer" style={{ backgroundColor: '#0D9488', color: '#FFFFFF' }}><Save size={10} /> Cambiar examen</button>
+                            <button onClick={() => openEditCurso(selectedCurso)} className="mt-2 flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold cursor-pointer" style={{ backgroundColor: '#0D9488', color: '#FFFFFF' }}><Pencil size={10} /> Cambiar examen</button>
                           </div>
                         ) : (
                           <div>
@@ -766,7 +798,7 @@ export default function CursosPanel() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
           <div className="rounded-2xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
             <div className="px-6 py-4 flex items-center justify-between sticky top-0" style={{ borderBottom: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}>
-              <h3 className="text-sm font-semibold" style={{ color: '#0F172A' }}>Anadir contenido</h3>
+              <h3 className="text-sm font-semibold" style={{ color: '#0F172A' }}>{editingContenido ? 'Editar contenido' : 'Anadir contenido'}</h3>
               <button onClick={() => setShowContenidoModal(false)} className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9' }}><X size={16} style={{ color: '#64748B' }} /></button>
             </div>
             <div className="p-6 space-y-4">
@@ -795,7 +827,7 @@ export default function CursosPanel() {
               )}
               {(contenidoForm.tipo === 'pdf' || contenidoForm.tipo === 'word' || contenidoForm.tipo === 'powerpoint' || contenidoForm.tipo === 'video') && (
                 <div>
-                  <label className="text-xs font-medium block mb-1" style={{ color: '#0F172A' }}>Archivo *</label>
+                  <label className="text-xs font-medium block mb-1" style={{ color: '#0F172A' }}>Archivo {editingContenido ? '(opcional para mantener el actual)' : '*'}</label>
                   <div
                     onDragOver={(event) => { event.preventDefault(); setDragActive(true); }}
                     onDragLeave={() => setDragActive(false)}
@@ -816,6 +848,7 @@ export default function CursosPanel() {
                     />
                   </div>
                   <p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{contenidoForm.tipo === 'pdf' ? 'PDF' : contenidoForm.tipo === 'word' ? 'Word (.doc o .docx)' : contenidoForm.tipo === 'powerpoint' ? 'PowerPoint (.ppt o .pptx)' : 'Vídeo'} </p>
+                  {editingContenido?.nombre_archivo && !uploadFile && <p className="text-[10px] mt-1" style={{ color: '#64748B' }}>Actual: {editingContenido.nombre_archivo}. Déjalo vacío para conservarlo.</p>}
                   {uploadFile && <p className="text-[10px] mt-1 font-medium" style={{ color: '#0D9488' }}>{uploadFile.name} ({formatSize(uploadFile.size)})</p>}
                 </div>
               )}
@@ -849,7 +882,7 @@ export default function CursosPanel() {
             </div>
             <div className="px-6 py-4 flex items-center justify-end gap-2 sticky bottom-0" style={{ borderTop: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}>
               <button onClick={() => setShowContenidoModal(false)} className="px-4 py-2 rounded-lg text-xs font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#64748B' }}>Cancelar</button>
-              <button onClick={handleSaveContenido} disabled={savingContenido || uploading} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#0D9488', color: '#FFFFFF' }}>{uploading ? <Loader2 size={12} className="animate-spin" /> : savingContenido ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}{uploading ? 'Subiendo...' : 'Anadir'}</button>
+              <button onClick={handleSaveContenido} disabled={savingContenido || uploading} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#0D9488', color: '#FFFFFF' }}>{uploading ? <Loader2 size={12} className="animate-spin" /> : savingContenido ? <Loader2 size={12} className="animate-spin" /> : editingContenido ? <Save size={12} /> : <Upload size={12} />}{uploading ? 'Subiendo...' : editingContenido ? 'Guardar cambios' : 'Anadir'}</button>
             </div>
           </div>
         </div>

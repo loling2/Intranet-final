@@ -81,6 +81,7 @@ function InviteModal({ onClose, onInvited, currentUserRole }: InviteModalProps) 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   const availableRoles: AppRole[] = currentUserRole === 'admin'
     ? ['admin', 'rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'employee', 'rrhh_gerontalia', 'administrador_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia']
@@ -122,11 +123,12 @@ function InviteModal({ onClose, onInvited, currentUserRole }: InviteModalProps) 
       });
       const result = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(result.error ?? `Error ${resp.status}`);
+      if (result.tempPassword) setTempPassword(result.tempPassword as string);
 
       if (profile) {
         await writeAuditLog({
           evento: 'user_invited',
-          descripcion: `Usuario creado: ${email} con rol ${role}`,
+          descripcion: `Usuario creado: ${email} con roles ${Array.from(selectedRoles).join(', ') || 'employee'}`,
           autor: profile,
           entidad: 'user',
           entidad_id: result.userId,
@@ -161,7 +163,15 @@ function InviteModal({ onClose, onInvited, currentUserRole }: InviteModalProps) 
                 <CheckCircle2 size={32} style={{ color: '#22C55E' }} />
               </div>
               <h3 className="font-semibold text-base" style={{ color: '#1E293B' }}>Usuario creado</h3>
-              <p className="text-sm mt-1" style={{ color: '#64748B' }}>El usuario ha sido creado. Puedes asignarle una contrasena desde Gestion de Usuarios.</p>
+              {tempPassword ? (
+                <>
+                  <p className="text-sm mt-1" style={{ color: '#64748B' }}>Contrasena temporal para el acceso:</p>
+                  <div className="mt-2 px-4 py-2.5 rounded-xl font-mono text-sm font-bold select-all" style={{ backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', color: '#1E293B' }}>{tempPassword}</div>
+                  <p className="text-xs mt-2 px-4" style={{ color: '#D97706' }}>Guardala ahora y enviasela al usuario: no se volvera a mostrar.</p>
+                </>
+              ) : (
+                <p className="text-sm mt-1" style={{ color: '#64748B' }}>El usuario ha sido creado. Puedes asignarle una contrasena desde Gestion de Usuarios.</p>
+              )}
             </div>
           ) : (
             <>
@@ -1262,8 +1272,22 @@ function SendEmailModal({ user, onClose }: SendEmailModalProps) {
         finalPassword = generateRandomPassword();
       }
 
-      // Send the email FIRST (before changing the password, which could
-      // invalidate the current session if the admin is sending to themselves)
+      // Assign the password FIRST so the key included in the email is valid.
+      const pwdResp = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-user`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`,
+            'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+          },
+          body: JSON.stringify({ action: 'set_password', userId: user.id, password: finalPassword }),
+        }
+      );
+      const pwdBody = await pwdResp.json().catch(() => ({}));
+      if (!pwdResp.ok) throw new Error(pwdBody.error ?? 'Error al asignar la contrasena');
+
       const resp = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-email`,
         {
@@ -1289,24 +1313,6 @@ function SendEmailModal({ user, onClose }: SendEmailModalProps) {
       );
       const body = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(body.error ?? `Error ${resp.status}`);
-
-      // Now set the password on the user's account (after email is sent)
-      if (autoPassword || password) {
-        const pwdResp = await fetch(
-          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-user`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`,
-              'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({ action: 'set_password', userId: user.id, password: finalPassword }),
-          }
-        );
-        const pwdBody = await pwdResp.json().catch(() => ({}));
-        if (!pwdResp.ok) throw new Error(pwdBody.error ?? 'Error al asignar la contrasena');
-      }
 
       setDone(true);
     } catch (e: unknown) {

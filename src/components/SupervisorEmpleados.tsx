@@ -379,6 +379,24 @@ function SendAccessEmailModal({ emp, onClose }: { emp: Empleado; onClose: () => 
         finalPassword = generateRandomPassword();
       }
 
+      // Assign the password FIRST so the key included in the email is valid.
+      if (emp.user_id) {
+        const pwdResp = await fetch(
+          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-user`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`,
+              'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
+            },
+            body: JSON.stringify({ action: 'set_password', userId: emp.user_id, password: finalPassword }),
+          }
+        );
+        const pwdBody = await pwdResp.json().catch(() => ({}));
+        if (!pwdResp.ok) throw new Error(pwdBody.error ?? 'Error al asignar la contrasena');
+      }
+
       // Send the email first
       const resp = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-email`,
@@ -405,24 +423,6 @@ function SendAccessEmailModal({ emp, onClose }: { emp: Empleado; onClose: () => 
       );
       const body = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(body.error ?? `Error ${resp.status}`);
-
-      // Set the password on the user's account (if they have one)
-      if ((autoPassword || password) && emp.user_id) {
-        const pwdResp = await fetch(
-          `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/manage-user`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`,
-              'Apikey': import.meta.env.VITE_SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({ action: 'set_password', userId: emp.user_id, password: finalPassword }),
-          }
-        );
-        const pwdBody = await pwdResp.json().catch(() => ({}));
-        if (!pwdResp.ok) throw new Error(pwdBody.error ?? 'Error al asignar la contrasena');
-      }
 
       setDone(true);
     } catch (e: unknown) {

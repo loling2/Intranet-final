@@ -3456,7 +3456,7 @@ useEffect(() => {
               <ExamsCard exams={exams} theme={theme} />
             )}
             {formacionSubTab === 'certificados' && (
-              <CertificatesCard certificates={certificates} theme={theme} />
+              <CertificatesCard certificates={certificates} theme={theme} userId={currentUserId} />
             )}
           </div>
         )}

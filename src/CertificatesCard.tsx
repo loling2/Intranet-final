@@ -8,6 +8,7 @@ import { generateCertificatePDF } from './lib/certificate';
 interface Props {
   certificates: Certificate[];
   theme: SocietyTheme;
+  userId?: string | null;
 }
 
 const categoryColors: Record<string, { bg: string; text: string; border: string }> = {
@@ -18,7 +19,7 @@ const categoryColors: Record<string, { bg: string; text: string; border: string 
   Legal: { bg: '#F5F3FF', text: '#7C3AED', border: '#DDD6FE' },
 };
 
-export default function CertificatesCard({ certificates, theme }: Props) {
+export default function CertificatesCard({ certificates, theme, userId }: Props) {
   const [downloadError, setDownloadError] = useState('');
 
   const handleDownload = async (cert: Certificate) => {
@@ -29,16 +30,21 @@ export default function CertificatesCard({ certificates, theme }: Props) {
         setDownloadError('No se pudo identificar al empleado.');
         return;
       }
-      const { data: emp, error: empError } = await supabase.from('empleados').select('nombre, dni').eq('user_id', user.id).maybeSingle();
+      const targetUserId = userId ?? user.id;
+      const { data: emp, error: empError } = await supabase.from('empleados').select('nombre, dni').eq('user_id', targetUserId).maybeSingle();
       if (empError) throw empError;
       const { data: certRow, error: certError } = await supabase
         .from('certificados_examenes')
         .select('examen_id')
-        .eq('usuario_id', user.id)
+        .eq('usuario_id', targetUserId)
         .eq('id', cert.id)
         .maybeSingle();
       if (certError) throw certError;
-      if (!certRow?.examen_id) {
+      if (!certRow) {
+        setDownloadError('No se pudo encontrar este certificado para el empleado seleccionado.');
+        return;
+      }
+      if (!certRow.examen_id) {
         setDownloadError('Este certificado no tiene un examen asociado.');
         return;
       }

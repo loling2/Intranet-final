@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.12';
+export const APP_VERSION = 'v1.0.13';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -82,6 +82,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
       'Botón de editar carpeta PRL más visible para modificar sus tags de acceso',
       'Certificados de formación guardados y descargables correctamente',
       'Mensaje visible cuando un certificado no está vinculado a un curso',
+    ],
+  },
+  {
+    version: 'v1.0.13',
+    date: '2026-12-04',
+    changes: [
+      'Descarga de certificados corregida al consultar el empleado seleccionado',
+      'Eliminada la ambigüedad de la consulta de documentos PRL',
     ],
   },
 ];

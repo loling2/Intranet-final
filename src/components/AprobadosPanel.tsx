@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Award, CheckCircle2, Download, Eye, Loader2, Search, Users, XCircle } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { getSocietyLogo } from '../lib/societyLogos';
+import { getSocietyLogoDataUrl } from '../lib/societyLogos';
 import { generateCertificatePDF } from '../lib/certificate';
 
 interface Curso {
@@ -34,24 +34,6 @@ interface Fila extends Asignacion {
 interface Sociedad {
   id: string;
   nombre: string;
-}
-
-async function imageToDataUrl(source: string | null): Promise<string | null> {
-  if (!source) return null;
-  if (source.startsWith('data:image/')) return source;
-  try {
-    const response = await fetch(source);
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return await new Promise<string | null>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
 }
 
 function createVerificationCode(assignmentId: string, courseId: string, employeeId: string): string {
@@ -128,8 +110,7 @@ export default function AprobadosPanel(): JSX.Element {
     setDownloadingId(row.id);
     setError('');
     const society = sociedades.find((item) => item.id === row.empleado?.id_sociedad);
-    const logoSource = row.empleado.id_sociedad ? await getSocietyLogo(row.empleado.id_sociedad) : null;
-    const logoDataUrl = await imageToDataUrl(logoSource);
+    const logoDataUrl = row.empleado.id_sociedad ? await getSocietyLogoDataUrl(row.empleado.id_sociedad) : null;
     const customTopics = (selectedCurso.certificado_contenidos ?? '').split(/\r?\n/).map((topic) => topic.trim()).filter(Boolean);
     let topics = customTopics;
     if (topics.length === 0) {

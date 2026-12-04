@@ -4,6 +4,7 @@ import { SocietyTheme } from './themes';
 import { Certificate } from './mockData';
 import { supabase } from './supabaseClient';
 import { generateCertificatePDF } from './lib/certificate';
+import { getSocietyLogoDataUrl } from './lib/societyLogos';
 
 interface Props {
   certificates: Certificate[];
@@ -31,7 +32,7 @@ export default function CertificatesCard({ certificates, theme, userId }: Props)
         return;
       }
       const targetUserId = userId ?? user.id;
-      const { data: emp, error: empError } = await supabase.from('empleados').select('nombre, dni').eq('user_id', targetUserId).maybeSingle();
+      const { data: emp, error: empError } = await supabase.from('empleados').select('nombre, dni, id_sociedad').eq('user_id', targetUserId).maybeSingle();
       if (empError) throw empError;
       const { data: certRow, error: certError } = await supabase
         .from('certificados_examenes')
@@ -62,6 +63,17 @@ export default function CertificatesCard({ certificates, theme, userId }: Props)
       if (modsError) throw modsError;
       const customTopics = (curso.certificado_contenidos ?? '').split(/\r?\n/).map((topic: string) => topic.trim()).filter(Boolean);
       const topics = customTopics.length > 0 ? customTopics : (mods ?? []).map((mod: { titulo: string }) => mod.titulo).filter(Boolean);
+      let nombreEmpresa = 'Empresa';
+      let logoDataUrl: string | null = null;
+      if (emp?.id_sociedad) {
+        const [{ data: society, error: societyError }, societyLogo] = await Promise.all([
+          supabase.from('sociedades').select('nombre').eq('id', emp.id_sociedad).maybeSingle(),
+          getSocietyLogoDataUrl(emp.id_sociedad),
+        ]);
+        if (societyError) throw societyError;
+        nombreEmpresa = society?.nombre ?? nombreEmpresa;
+        logoDataUrl = societyLogo;
+      }
       const codigoVerificacion = `CSV-${cert.code.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
       generateCertificatePDF({
         nombreEmpleado: emp?.nombre ?? 'Empleado',
@@ -71,7 +83,8 @@ export default function CertificatesCard({ certificates, theme, userId }: Props)
         fechaAprobacion: cert.date,
         puntuacion: 100,
         temas: topics,
-        nombreEmpresa: 'Grupo Empresarial',
+        nombreEmpresa,
+        logoDataUrl,
         codigoVerificacion,
       });
     } catch {

@@ -5,6 +5,7 @@ import { SocietyTheme } from './themes';
 import { Exam } from './mockData';
 import { supabase } from './supabaseClient';
 import { generateCertificatePDF } from './lib/certificate';
+import { getSocietyLogoDataUrl } from './lib/societyLogos';
 
 interface Props {
   exams: Exam[];
@@ -172,7 +173,7 @@ export default function ExamsCard({ exams, theme }: Props) {
     if (activeExam?.examenId) {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data: emp } = await supabase.from('empleados').select('id, nombre, dni').eq('user_id', user.id).maybeSingle();
+        const { data: emp } = await supabase.from('empleados').select('id, nombre, dni, id_sociedad').eq('user_id', user.id).maybeSingle();
         if (emp?.id) {
           const passed = score >= 60;
           const { data: current } = await supabase.from('examen_asignaciones')
@@ -221,6 +222,20 @@ export default function ExamsCard({ exams, theme }: Props) {
               const { data: mods } = await supabase.from('moodle_modulos').select('titulo').eq('curso_id', curso.id).order('orden', { ascending: true });
               const customTopics = (curso.certificado_contenidos ?? '').split(/\r?\n/).map((topic: string) => topic.trim()).filter(Boolean);
               const topics = customTopics.length > 0 ? customTopics : (mods ?? []).map((mod: { titulo: string }) => mod.titulo).filter(Boolean);
+              let nombreEmpresa = 'Empresa';
+              let logoDataUrl: string | null = null;
+              if (emp.id_sociedad) {
+                const [{ data: society, error: societyError }, societyLogo] = await Promise.all([
+                  supabase.from('sociedades').select('nombre').eq('id', emp.id_sociedad).maybeSingle(),
+                  getSocietyLogoDataUrl(emp.id_sociedad),
+                ]);
+                if (societyError) {
+                  setExamError('No se pudo preparar el certificado.');
+                  return;
+                }
+                nombreEmpresa = society?.nombre ?? nombreEmpresa;
+                logoDataUrl = societyLogo;
+              }
               const codigoVerificacion = `CSV-${certificateId.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
               generateCertificatePDF({
                 nombreEmpleado: emp.nombre ?? 'Empleado',
@@ -230,7 +245,8 @@ export default function ExamsCard({ exams, theme }: Props) {
                 fechaAprobacion,
                 puntuacion: score,
                 temas: topics,
-                nombreEmpresa: 'Grupo Empresarial',
+                nombreEmpresa,
+                logoDataUrl,
                 codigoVerificacion,
               });
               setCertificadoGenerado(true);

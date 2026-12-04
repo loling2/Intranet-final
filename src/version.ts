@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.13';
+export const APP_VERSION = 'v1.0.14';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -90,6 +90,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Descarga de certificados corregida al consultar el empleado seleccionado',
       'Eliminada la ambigüedad de la consulta de documentos PRL',
+    ],
+  },
+  {
+    version: 'v1.0.14',
+    date: '2026-12-04',
+    changes: [
+      'Los diplomas muestran la sociedad principal del trabajador',
+      'Logo de la sociedad incorporado al certificado PDF',
     ],
   },
 ];

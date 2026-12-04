@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.11';
+export const APP_VERSION = 'v1.0.12';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -73,6 +73,15 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los PIN de fichaje ahora funcionan igual en todos los puntos de fichaje (kiosco, movilidad y web)',
       'Confirmación previa antes de guardar un PIN generado automáticamente',
+    ],
+  },
+  {
+    version: 'v1.0.12',
+    date: '2026-12-04',
+    changes: [
+      'Botón de editar carpeta PRL más visible para modificar sus tags de acceso',
+      'Certificados de formación guardados y descargables correctamente',
+      'Mensaje visible cuando un certificado no está vinculado a un curso',
     ],
   },
 ];

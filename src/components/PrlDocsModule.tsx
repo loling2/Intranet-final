@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   FolderOpen, FolderPlus, Folder, FileText, Upload, Trash2,
   RefreshCw, AlertCircle, CheckCircle2, X, Download,
-  ChevronRight, Search, Plus, Tag, Lock, Globe, Building2, Eye,
+  ChevronRight, Search, Plus, Tag, Pencil, Lock, Globe, Building2, Eye,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { uploadToWasabiKey, downloadFromWasabi, getWasabiBlobUrl } from '../lib/wasabi';
@@ -276,7 +276,7 @@ function FolderModal({ onClose, onSaved, societyId, existing }: {
         <div className="px-6 py-4 flex items-center justify-between flex-shrink-0" style={{ background: 'linear-gradient(135deg, #064E3B, #065F46)' }}>
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: 'rgba(255,255,255,0.15)' }}>
-              <FolderPlus size={16} className="text-white" />
+              {isEdit ? <Pencil size={16} className="text-white" /> : <FolderPlus size={16} className="text-white" />}
             </div>
             <h2 className="text-white font-semibold text-sm">{isEdit ? 'Editar carpeta PRL' : 'Nueva carpeta PRL'}</h2>
           </div>
@@ -1206,10 +1206,11 @@ export default function PrlDocsModule() {
                     <button
                       onClick={(e) => { e.stopPropagation(); setEditingFolder(folder); }}
                       className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer transition-all duration-150 hover:bg-blue-50"
-                      title="Editar carpeta"
-                      style={{ color: '#CBD5E1' }}
+                      title="Editar carpeta y tags de acceso"
+                      aria-label="Editar carpeta y tags de acceso"
+                      style={{ color: '#2563EB' }}
                     >
-                      <Tag size={13} />
+                      <Pencil size={13} />
                     </button>
 
                     <button

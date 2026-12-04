@@ -172,7 +172,7 @@ export default function ExamsCard({ exams, theme }: Props) {
     if (activeExam?.examenId) {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data: emp } = await supabase.from('empleados').select('id').eq('user_id', user.id).maybeSingle();
+        const { data: emp } = await supabase.from('empleados').select('id, nombre, dni').eq('user_id', user.id).maybeSingle();
         if (emp?.id) {
           const passed = score >= 60;
           const { data: current } = await supabase.from('examen_asignaciones')
@@ -186,33 +186,54 @@ export default function ExamsCard({ exams, theme }: Props) {
           }).eq('examen_id', activeExam.examenId).eq('empleado_id', emp.id);
 
           if (passed) {
-            const { data: curso } = await supabase.from('moodle_cursos').select('id, nombre').eq('examen_id', activeExam.examenId).maybeSingle();
-            if (curso) {
-              const { data: mods } = await supabase.from('moodle_modulos').select('titulo, descripcion').eq('curso_id', curso.id).order('orden', { ascending: true });
-              generateCertificatePDF({
-                nombreEmpleado: emp.nombre ?? 'Empleado',
-                dniEmpleado: emp.dni ?? null,
-                nombreCurso: curso.nombre,
-                fechaAprobacion: new Date().toISOString(),
-                puntuacion: score,
-                modulos: (mods ?? []).map((m: any) => ({ titulo: m.titulo, descripcion: m.descripcion })),
-                nombreEmpresa: 'Grupo Empresarial',
-              });
-              setCertificadoGenerado(true);
-            }
-
-            const { data: existingCert } = await supabase
+            const fechaAprobacion = new Date().toISOString();
+            const { data: existingCert, error: certLookupError } = await supabase
               .from('certificados_examenes')
               .select('id')
               .eq('usuario_id', user.id)
               .eq('examen_id', activeExam.examenId)
               .maybeSingle();
-            if (!existingCert) {
-              await supabase.from('certificados_examenes').insert({
-                usuario_id: user.id,
-                examen_id: activeExam.examenId,
-                fecha_emision: new Date().toISOString(),
+            if (certLookupError) {
+              setExamError('No se pudo preparar el certificado.');
+              return;
+            }
+
+            let certificateId = existingCert?.id ?? null;
+            if (!certificateId) {
+              const { data: createdCert, error: certInsertError } = await supabase
+                .from('certificados_examenes')
+                .insert({ usuario_id: user.id, examen_id: activeExam.examenId, fecha_emision: fechaAprobacion })
+                .select('id')
+                .maybeSingle();
+              if (certInsertError || !createdCert) {
+                setExamError('No se pudo guardar el certificado.');
+                return;
+              }
+              certificateId = createdCert.id;
+            }
+
+            const { data: curso } = await supabase
+              .from('moodle_cursos')
+              .select('id, nombre, duracion_estimada, certificado_contenidos')
+              .eq('examen_id', activeExam.examenId)
+              .maybeSingle();
+            if (curso) {
+              const { data: mods } = await supabase.from('moodle_modulos').select('titulo').eq('curso_id', curso.id).order('orden', { ascending: true });
+              const customTopics = (curso.certificado_contenidos ?? '').split(/\r?\n/).map((topic: string) => topic.trim()).filter(Boolean);
+              const topics = customTopics.length > 0 ? customTopics : (mods ?? []).map((mod: { titulo: string }) => mod.titulo).filter(Boolean);
+              const codigoVerificacion = `CSV-${certificateId.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
+              generateCertificatePDF({
+                nombreEmpleado: emp.nombre ?? 'Empleado',
+                dniEmpleado: emp.dni ?? null,
+                nombreCurso: curso.nombre,
+                duracionCurso: curso.duracion_estimada,
+                fechaAprobacion,
+                puntuacion: score,
+                temas: topics,
+                nombreEmpresa: 'Grupo Empresarial',
+                codigoVerificacion,
               });
+              setCertificadoGenerado(true);
             }
           }
         }

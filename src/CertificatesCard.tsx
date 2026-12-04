@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Award, Download, AlertTriangle } from 'lucide-react';
 import { SocietyTheme } from './themes';
 import { Certificate } from './mockData';
@@ -18,34 +19,58 @@ const categoryColors: Record<string, { bg: string; text: string; border: string 
 };
 
 export default function CertificatesCard({ certificates, theme }: Props) {
+  const [downloadError, setDownloadError] = useState('');
+
   const handleDownload = async (cert: Certificate) => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { data: emp } = await supabase.from('empleados').select('nombre, dni').eq('user_id', user.id).maybeSingle();
-    const { data: certRow } = await supabase
-      .from('certificados_examenes')
-      .select('examen_id, examenes ( nombre )')
-      .eq('usuario_id', user.id)
-      .eq('id', cert.id)
-      .maybeSingle();
-    if (!certRow?.examen_id) return;
-    const { data: curso } = await supabase.from('moodle_cursos').select('id, nombre, duracion_estimada, certificado_contenidos').eq('examen_id', certRow.examen_id).maybeSingle();
-    if (!curso) return;
-    const { data: mods } = await supabase.from('moodle_modulos').select('titulo, descripcion').eq('curso_id', curso.id).order('orden', { ascending: true });
-    const customTopics = (curso.certificado_contenidos ?? '').split(/\r?\n/).map((topic: string) => topic.trim()).filter(Boolean);
-    const topics = customTopics.length > 0 ? customTopics : (mods ?? []).map((m: any) => m.titulo).filter(Boolean);
-    const codigoVerificacion = `CSV-${cert.code.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
-    generateCertificatePDF({
-      nombreEmpleado: emp?.nombre ?? 'Empleado',
-      dniEmpleado: emp?.dni ?? null,
-      nombreCurso: curso.nombre,
-      duracionCurso: curso.duracion_estimada,
-      fechaAprobacion: cert.date,
-      puntuacion: 100,
-      temas: topics,
-      nombreEmpresa: 'Grupo Empresarial',
-      codigoVerificacion,
-    });
+    setDownloadError('');
+    try {
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) {
+        setDownloadError('No se pudo identificar al empleado.');
+        return;
+      }
+      const { data: emp, error: empError } = await supabase.from('empleados').select('nombre, dni').eq('user_id', user.id).maybeSingle();
+      if (empError) throw empError;
+      const { data: certRow, error: certError } = await supabase
+        .from('certificados_examenes')
+        .select('examen_id')
+        .eq('usuario_id', user.id)
+        .eq('id', cert.id)
+        .maybeSingle();
+      if (certError) throw certError;
+      if (!certRow?.examen_id) {
+        setDownloadError('Este certificado no tiene un examen asociado.');
+        return;
+      }
+      const { data: curso, error: cursoError } = await supabase
+        .from('moodle_cursos')
+        .select('id, nombre, duracion_estimada, certificado_contenidos')
+        .eq('examen_id', certRow.examen_id)
+        .maybeSingle();
+      if (cursoError) throw cursoError;
+      if (!curso) {
+        setDownloadError('Este certificado no está vinculado a un curso disponible.');
+        return;
+      }
+      const { data: mods, error: modsError } = await supabase.from('moodle_modulos').select('titulo').eq('curso_id', curso.id).order('orden', { ascending: true });
+      if (modsError) throw modsError;
+      const customTopics = (curso.certificado_contenidos ?? '').split(/\r?\n/).map((topic: string) => topic.trim()).filter(Boolean);
+      const topics = customTopics.length > 0 ? customTopics : (mods ?? []).map((mod: { titulo: string }) => mod.titulo).filter(Boolean);
+      const codigoVerificacion = `CSV-${cert.code.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
+      generateCertificatePDF({
+        nombreEmpleado: emp?.nombre ?? 'Empleado',
+        dniEmpleado: emp?.dni ?? null,
+        nombreCurso: curso.nombre,
+        duracionCurso: curso.duracion_estimada,
+        fechaAprobacion: cert.date,
+        puntuacion: 100,
+        temas: topics,
+        nombreEmpresa: 'Grupo Empresarial',
+        codigoVerificacion,
+      });
+    } catch {
+      setDownloadError('No se pudo preparar el diploma. Inténtalo de nuevo.');
+    }
   };
   const isExpiringSoon = (expiryDate: string) => {
     const expiry = new Date(expiryDate);
@@ -78,6 +103,13 @@ export default function CertificatesCard({ certificates, theme }: Props) {
           </div>
         </div>
       </div>
+
+      {downloadError && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl px-3 py-2" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>
+          <AlertTriangle size={14} style={{ color: '#DC2626' }} />
+          <p className="text-xs" style={{ color: '#B91C1C' }}>{downloadError}</p>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {certificates.map((cert) => {

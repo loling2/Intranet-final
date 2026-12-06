@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   Ambulance,
-  BedDouble,
   Building2,
-  CalendarDays,
-  CheckCircle2,
   ChevronLeft,
   Clock,
   FileText,
@@ -17,12 +13,9 @@ import {
   Plus,
   Save,
   Search,
-  ShieldAlert,
-  Stethoscope,
   Trash2,
   User,
   Users,
-  UsersRound,
   X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
@@ -87,12 +80,15 @@ interface CrmResidenciasPanelProps {
 }
 
 const SECTION_LABELS: Record<string, string> = {
-  general: 'Expediente general',
-  medico: 'Área médica',
-  enfermeria: 'Enfermería y cuidados',
-  profesionales: 'Áreas profesionales',
-  interdisciplinar: 'Trabajo interdisciplinar',
+  general: 'Expediente General',
+  medico: 'Área Médica',
+  enfermeria: 'Enfermería y Cuidados',
+  profesionales: 'Áreas Profesionales',
+  interdisciplinar: 'Trabajo Interdisciplinar',
 };
+
+const SECTION_ORDER = ['general', 'medico', 'enfermeria', 'profesionales', 'interdisciplinar'] as const;
+type CrmSection = typeof SECTION_ORDER[number];
 
 const text = (key: string, label: string, required = false, placeholder?: string): FieldDef => ({ key, label, required, placeholder });
 const areaText = (key: string, label: string, required = false): FieldDef => ({ key, label, type: 'textarea', required });
@@ -475,6 +471,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const [residentes, setResidentes] = useState<Residente[]>([]);
   const [centros, setCentros] = useState<Centro[]>([]);
   const [activeTab, setActiveTab] = useState('residentes');
+  const [activeSection, setActiveSection] = useState<CrmSection>('general');
   const [selectedResident, setSelectedResident] = useState<Residente | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -521,6 +518,22 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     for (const tab of pestanas) map.set(tab.seccion, [...(map.get(tab.seccion) ?? []), tab]);
     return Array.from(map.entries());
   }, [pestanas]);
+
+  const activeSectionTabs = useMemo(
+    () => groupedTabs.find(([section]) => section === activeSection)?.[1] ?? [],
+    [activeSection, groupedTabs],
+  );
+
+  const selectSection = (section: CrmSection) => {
+    const tabs = groupedTabs.find(([sectionKey]) => sectionKey === section)?.[1] ?? [];
+    const firstTab = section === 'general'
+      ? tabs.find((tab) => tab.clave === 'residentes') ?? tabs[0]
+      : tabs[0];
+    setActiveSection(section);
+    if (!firstTab) return;
+    setActiveTab(firstTab.clave);
+    if (firstTab.clave === 'residentes') setSelectedResident(null);
+  };
 
   const filteredResidents = useMemo(() => {
     const value = search.trim().toLowerCase();
@@ -632,8 +645,42 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
       </header>
 
       <main className="max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        <div className="space-y-4 mb-6">
-          {groupedTabs.map(([section, tabs]) => <div key={section}><p className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: '#94A3B8' }}>{SECTION_LABELS[section] ?? section}</p><div className="flex flex-wrap gap-1 p-1 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>{tabs.map((tab) => <button key={tab.clave} onClick={() => { setActiveTab(tab.clave); if (tab.clave === 'residentes') setSelectedResident(null); }} className="px-3 py-2 rounded-lg text-xs font-medium cursor-pointer transition-all" style={{ backgroundColor: activeTab === tab.clave ? '#047857' : 'transparent', color: activeTab === tab.clave ? '#FFFFFF' : '#64748B' }}>{tab.nombre}</button>)}</div></div>)}
+        <div className="space-y-3 mb-6">
+          <nav className="flex gap-1 overflow-x-auto rounded-xl p-1" aria-label="Áreas del expediente" style={{ backgroundColor: '#FFFFFF', border: '1px solid #D1FAE5' }}>
+            {SECTION_ORDER.map((section) => {
+              const hasTabs = groupedTabs.some(([sectionKey]) => sectionKey === section);
+              const isActive = activeSection === section;
+              return (
+                <button
+                  key={section}
+                  type="button"
+                  disabled={!hasTabs}
+                  onClick={() => selectSection(section)}
+                  className="flex-shrink-0 rounded-lg px-3 py-2.5 text-xs font-semibold transition-all"
+                  style={{
+                    backgroundColor: isActive ? '#047857' : 'transparent',
+                    color: isActive ? '#FFFFFF' : hasTabs ? '#475569' : '#CBD5E1',
+                    cursor: hasTabs ? 'pointer' : 'not-allowed',
+                  }}
+                >
+                  {SECTION_LABELS[section]}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="flex flex-wrap gap-1 rounded-xl p-1.5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+            {activeSectionTabs.map((tab) => (
+              <button
+                key={tab.clave}
+                type="button"
+                onClick={() => { setActiveTab(tab.clave); if (tab.clave === 'residentes') setSelectedResident(null); }}
+                className="rounded-lg px-3 py-2 text-xs font-medium transition-all"
+                style={{ backgroundColor: activeTab === tab.clave ? '#D1FAE5' : 'transparent', color: activeTab === tab.clave ? '#065F46' : '#64748B', cursor: 'pointer' }}
+              >
+                {tab.nombre}
+              </button>
+            ))}
+          </div>
         </div>
 
         {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : !selectedResident ? (

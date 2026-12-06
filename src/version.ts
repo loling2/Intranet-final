@@ -133,6 +133,20 @@ export function isLatestVersion(stored: string | null): boolean {
   return stored === APP_VERSION;
 }
 
+export function isVersionNewer(candidate: string, current: string): boolean {
+  const candidateParts = candidate.replace(/^v/, '').split('.').map(Number);
+  const currentParts = current.replace(/^v/, '').split('.').map(Number);
+  const length = Math.max(candidateParts.length, currentParts.length);
+
+  for (let index = 0; index < length; index += 1) {
+    const candidatePart = candidateParts[index] ?? 0;
+    const currentPart = currentParts[index] ?? 0;
+    if (candidatePart !== currentPart) return candidatePart > currentPart;
+  }
+
+  return false;
+}
+
 export function getStoredVersion(): string | null {
   try { return localStorage.getItem('app_version'); } catch { return null; }
 }

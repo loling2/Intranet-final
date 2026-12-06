@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Building2, Landmark, Gem, Shield, ChevronDown, ChevronUp, ChevronLeft, ArrowRight, Eye, EyeOff, User, Lock, LogOut, Bell, FileText, Laptop, Award, ClipboardCheck, Car, QrCode, ScanLine, X, RefreshCw, AlertCircle, ShieldCheck, Search, Download, Folder, Tag, Zap, Users, KeyRound, Clock, Play, Square, Plane, Wrench, Camera, Trash2, Hash, CheckCircle2, GraduationCap, HelpCircle, Tablet, Timer, Send, Calendar, ToggleLeft, ToggleRight, UserCog, BookOpen, MapPin } from 'lucide-react';
-import { APP_VERSION } from './version';
+import { APP_VERSION, isVersionNewer } from './version';
 import type { LucideIcon } from 'lucide-react';
 import { societies as staticSocieties, SocietyTheme } from './themes';
 import { mockDocuments, mockCertificates, mockExams } from './mockData';
@@ -2038,7 +2038,7 @@ export default function LoginPage() {
             </button>
             <div className="flex items-center justify-center gap-1.5 mt-1">
               <span className="text-[10px] font-mono" style={{ color: '#94A3B8' }}>Versión {APP_VERSION}</span>
-              {latestVersion === APP_VERSION ? (
+              {!isVersionNewer(latestVersion, APP_VERSION) ? (
                 <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold" style={{ color: '#16A34A' }}>
                   <CheckCircle2 size={9} /> Actualizado
                 </span>

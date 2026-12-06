@@ -17,7 +17,8 @@
 ## Visual design & UX direction
 
 - Vite + React; estilo alineado con la web existente del usuario.
-- CRM-Residencias con **49 pestañas** agrupadas por secciones (residentes, médicos, enfermería, psicología…).
+- CRM-Residencias con **49 pestañas** agrupadas en **5 áreas**: Expediente General, Área Médica, Enfermería y Cuidados, Áreas Profesionales, Trabajo Interdisciplinar.
+- Navegación de dos niveles: **una única barra superior de áreas**; al pulsar un área se muestran solo sus pestañas (antes se mostraban todas a la vez). Barra adaptable a móvil con desplazamiento horizontal. Orden y permisos de pestañas intactos.
 - Listado de residentes en tarjetas clicables con búsqueda por nombre/DNI/código; ficha de alta/edición con campos extensos (centro, código, DNI, Seguridad Social, CIP, tipología, habitación, cama, fechas…).
 - Expediente por pestañas con formularios extensos (contactos, estancias, enseres, documentos, informes médicos, tratamientos con pauta, sujeciones, escalas, controles, cuidados, reuniones/plan de atención, actividades, incidencias).
 - Áreas profesionales (psicología, trabajo social, fisioterapia…) registran entradas propias por residente.
@@ -37,7 +38,7 @@
 
 ## Open questions & assumptions
 
-- La interfaz construida aún no ha sido validada visualmente por el usuario (incluida la prueba de una derivación real con PIN y PDF).
+- La interfaz construida aún no ha sido validada visualmente por el usuario (incluida la nueva navegación por áreas, la prueba de una derivación real con PIN y PDF).
 - Falta confirmar por el usuario que las horas ya se ven bien para todos tras la corrección y la reparación de datos.
 - Faltan por asignar los permisos por rol profesional a las áreas (psicología, trabajo social, fisioterapia…).
 - Asumido que la relación supervisor/coordinador → empleados del módulo de fichajes está en una tabla/campo concreto (nombre sin confirmar).

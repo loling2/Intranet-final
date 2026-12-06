@@ -54,7 +54,12 @@ interface Residente {
 
 interface Centro { id: string; nombre: string; }
 
-type FieldType = 'text' | 'textarea' | 'date' | 'number' | 'checkbox' | 'datetime-local';
+type FieldType = 'text' | 'textarea' | 'date' | 'number' | 'checkbox' | 'datetime-local' | 'select';
+
+interface SelectOption {
+  value: string;
+  label: string;
+}
 
 interface FieldDef {
   key: string;
@@ -62,6 +67,7 @@ interface FieldDef {
   type?: FieldType;
   required?: boolean;
   placeholder?: string;
+  options?: SelectOption[];
 }
 
 interface RecordDefinition {
@@ -91,6 +97,7 @@ const SECTION_ORDER = ['general', 'medico', 'enfermeria', 'profesionales', 'inte
 type CrmSection = typeof SECTION_ORDER[number];
 
 const text = (key: string, label: string, required = false, placeholder?: string): FieldDef => ({ key, label, required, placeholder });
+const select = (key: string, label: string, options: SelectOption[]): FieldDef => ({ key, label, type: 'select', options });
 const areaText = (key: string, label: string, required = false): FieldDef => ({ key, label, type: 'textarea', required });
 const date = (key: string, label: string, required = false): FieldDef => ({ key, label, type: 'date', required });
 const dateTime = (key: string, label: string, required = false): FieldDef => ({ key, label, type: 'datetime-local', required });
@@ -558,7 +565,34 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const activePestana = pestanas.find((tab) => tab.clave === activeTab) ?? null;
   const centerName = (id: string | null) => centros.find((center) => center.id === id)?.nombre ?? 'Sin centro';
 
-  const residentFields: FieldDef[] = [text('nombre', 'Nombre', true), text('apellidos', 'Apellidos'), text('codigo', 'Código de residente'), text('dni', 'DNI/NIE'), text('numero_seguridad_social', 'Número de Seguridad Social'), text('cip_aut', 'CIP / tarjeta sanitaria'), text('tipologia', 'Tipología'), text('estado_civil', 'Estado civil'), text('lugar_nacimiento', 'Lugar de nacimiento'), text('sexo', 'Sexo'), date('fecha_nacimiento', 'Fecha de nacimiento'), text('habitacion', 'Habitación'), text('cama', 'Cama'), date('fecha_ingreso', 'Fecha de ingreso')];
+  const residentFields: FieldDef[] = [
+    text('nombre', 'Nombre', true),
+    text('apellidos', 'Apellidos'),
+    text('codigo', 'Código de residente'),
+    text('dni', 'DNI/NIE'),
+    text('numero_seguridad_social', 'Número de Seguridad Social'),
+    text('cip_aut', 'CIP / tarjeta sanitaria'),
+    text('tipologia', 'Tipología'),
+    select('estado_civil', 'Estado civil', [
+      { value: 'soltero', label: 'Soltero/a' },
+      { value: 'casado', label: 'Casado/a' },
+      { value: 'viudo', label: 'Viudo/a' },
+      { value: 'divorciado', label: 'Divorciado/a' },
+      { value: 'separado', label: 'Separado/a' },
+      { value: 'pareja_de_hecho', label: 'Pareja de hecho' },
+      { value: 'sin_asignar', label: 'Sin asignar' },
+    ]),
+    text('lugar_nacimiento', 'Lugar de nacimiento'),
+    select('sexo', 'Sexo', [
+      { value: 'hombre', label: 'Hombre' },
+      { value: 'mujer', label: 'Mujer' },
+      { value: 'sin_asignar', label: 'Sin asignar' },
+    ]),
+    date('fecha_nacimiento', 'Fecha de nacimiento'),
+    text('habitacion', 'Habitación'),
+    text('cama', 'Cama'),
+    date('fecha_ingreso', 'Fecha de ingreso'),
+  ];
 
   const openResidentForm = (resident?: Residente) => {
     const next: Record<string, unknown> = {};
@@ -725,5 +759,9 @@ function ResidentSummary({ resident, centerName }: { resident: Residente; center
 }
 
 function ResidentForm({ fields, form, setForm, centros, onClose, onSave, saving, error, editing }: { fields: FieldDef[]; form: Record<string, unknown>; setForm: (next: Record<string, unknown>) => void; centros: Centro[]; onClose: () => void; onSave: () => void; saving: boolean; error: string; editing: boolean }) {
-  return <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.45)' }}><div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}><div className="flex items-center justify-between mb-5"><div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>{editing ? 'Editar residente' : 'Nuevo residente'}</h3><p className="text-xs mt-1" style={{ color: '#64748B' }}>Datos principales del expediente</p></div><button onClick={onClose} className="p-2 rounded-lg cursor-pointer hover:bg-slate-100"><X size={16} style={{ color: '#64748B' }} /></button></div><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><label><span className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>Centro</span><select value={String(form.centro_id ?? '')} onChange={(event) => setForm({ ...form, centro_id: event.target.value || null })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }}><option value="">Sin centro</option>{centros.map((center) => <option key={center.id} value={center.id}>{center.nombre}</option>)}</select></label>{fields.map((field) => <label key={field.key}><span className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>{field.label}{field.required ? ' *' : ''}</span><input type={field.type ?? 'text'} value={String(form[field.key] ?? '')} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /></label>)}</div>{error && <p className="text-xs mt-4" style={{ color: '#DC2626' }}>{error}</p>}<div className="flex justify-end gap-2 mt-6"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={onSave} disabled={saving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><Save size={14} />{saving ? 'Guardando...' : 'Guardar residente'}</button></div></div></div>;
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.45)' }}><div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}><div className="flex items-center justify-between mb-5"><div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>{editing ? 'Editar residente' : 'Nuevo residente'}</h3><p className="text-xs mt-1" style={{ color: '#64748B' }}>Datos principales del expediente</p></div><button onClick={onClose} className="p-2 rounded-lg cursor-pointer hover:bg-slate-100"><X size={16} style={{ color: '#64748B' }} /></button></div><div className="grid grid-cols-1 md:grid-cols-2 gap-4"><label><span className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>Centro</span><select value={String(form.centro_id ?? '')} onChange={(event) => setForm({ ...form, centro_id: event.target.value || null })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }}><option value="">Sin centro</option>{centros.map((center) => <option key={center.id} value={center.id}>{center.nombre}</option>)}</select></label>{fields.map((field) => {
+    const value = String(form[field.key] ?? '');
+    const currentOption = value && field.options && !field.options.some((option) => option.value === value) ? [{ value, label: `${value} (actual)` }] : [];
+    return <label key={field.key}><span className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>{field.label}{field.required ? ' *' : ''}</span>{field.type === 'select' ? <select value={value} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }}><option value="">Sin asignar</option>{currentOption.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}{(field.options ?? []).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input type={field.type ?? 'text'} value={value} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} />}</label>;
+  })}</div>{error && <p className="text-xs mt-4" style={{ color: '#DC2626' }}>{error}</p>}<div className="flex justify-end gap-2 mt-6"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={onSave} disabled={saving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><Save size={14} />{saving ? 'Guardando...' : 'Guardar residente'}</button></div></div></div>;
 }

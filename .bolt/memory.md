@@ -2,35 +2,40 @@
 
 ## Product intent & audience
 
-- Sistema de fichajes (control horario) y gestión de correcciones para **Gerontalia**.
-- Usuarios internos con roles: `admin`, `rrhh`, `rrhh_gerontalia`, `supervisor`, `coordinador`.
-- Supervisores y coordinadores aprueban/rechazan correcciones de fichajes de empleados asignados a ellos.
-- Estructura multi-sociedad ("sociedades Gerontalia") que condiciona la lógica de permisos y acceso a datos.
+- Producto principal: sistema de fichajes (control horario) y gestión de correcciones para **Gerontalia** (ver secciones previas del proyecto).
+- Nuevo módulo **CRM-Residencias**: perfil independiente dentro del software, inspirado en las pestañas del software Resiplus (capturas aportadas por el usuario).
+  - Objetivo: gestionar el expediente residencial completo del residente (datos generales, contactos, estancias, enseres, documentación, medicina, enfermería, seguimientos, escalas, controles, cuidados, reuniones interdisciplinares, actividades, incidencias).
+  - Requisito clave: **todo con tablas nuevas**, sin reutilizar ni alterar las tablas CRM existentes ni el funcionamiento actual.
+  - Mantener el concepto de pestañas y los permisos por perfil profesional (psicólogo, gerocultor, médico, enfermería, etc.).
 
 ## Brand personality & voice
 
-- Comunicación interna en español, tono directo y profesional.
-- Mensajes de UI claros sobre acciones (aprobar, rechazar, errores).
+- Comunicación interna en español, tono directo y profesional; tratamiento cercano con el usuario ("primo" en su estilo, pero la UI se mantiene formal).
+- Mensajes de UI claros sobre acciones (aprobar, rechazar, errores, confirmaciones).
 
 ## Visual design & UX direction
 
-- Frontend: Vite + React.
-- Panel de peticiones de corrección accesible para supervisor y coordinador (no solo supervisor).
-- Feedback visible en pantalla ante fallos de actualización (no fallar silenciosamente).
-- Filtrado por empleados asignados según rol del usuario.
+- Frontend: Vite + React; estilo visual alineado con la web existente del usuario (las nuevas pantallas deben adaptarse a ese estilo).
+- Módulo organizado en **pestañas** (49 definidas) que replican la navegación por expediente del residencial.
+- Feedback visible en pantalla ante fallos (sin fallos silenciosos).
+- Patrones existentes a mantener: filtrado de datos según rol/asignaciones, panel de gestión accesible según permisos.
 
 ## Decisions, constraints & rationale
 
-- Backend: Supabase con RLS (Row Level Security) mediante policies.
-- Políticas UPDATE afectadas:
-  - `fichajes_correcciones` (`update_own_or_admin_correcciones`): ampliada para permitir `supervisor` y `coordinador`.
-  - `fichajes` (`admin_rrhh_update_fichajes`): ampliada para permitir `supervisor` y `coordinador`.
-- La lógica de sociedades Gerontalia se preserva en todas las policies.
-- Supervisores/coordinadores solo pueden actuar sobre empleados que tienen asignados.
-- Migrations aplicadas vía archivos de migración; cambios verificados con build.
+- Backend: Supabase con RLS en todas las tablas.
+- CRM-Residencias aplicado en Supabase como módulo paralelo:
+  - **25 tablas nuevas** (residentes, contactos, estancias, datos adicionales, enseres, documentos, medicina, tratamientos, sujeciones, escalas, controles, cuidados, seguimientos, reuniones interdisciplinares, actividades, incidencias, etc.).
+  - **49 pestañas** organizadas.
+  - **20 perfiles profesionales** (médico, enfermería, gerocultor, psicólogo, trabajador social, fisioterapeuta, supervisor, administración, recepción…).
+  - **259 permisos iniciales**: por perfil, con operaciones separadas ver/crear/editar/borrar.
+  - Verificado: todas las tablas con RLS activo y 4 políticas cada una (select/insert/update/delete).
+- Las tablas CRM actuales y el funcionamiento existente no se han modificado.
+- Migrations vía archivos de migración; cambios verificados con build.
+- Pendiente de implementar: **pantallas/UI en el menú** para el nuevo módulo (solo se creó la base de datos).
 
 ## Open questions & assumptions
 
-- Se asume que la relación supervisor/coordinador → empleados está definida en una tabla o campo específico (no se ha confirmado el nombre exacto).
-- No se ha documentado si `rrhh_gerontalia` tiene diferencias funcionales frente a `rrhh` más allá del alcance de sociedades.
-- Pendiente: definir si se requieren tests automatizados para las policies de RLS.
+- No se han creado aún las interfaces del módulo CRM-Residencias; falta decidir ubicación en el menú y navegación.
+- Asumido que la relación supervisor/coordinador → empleados del módulo de fichajes está en una tabla/campo concreto (nombre sin confirmar).
+- Sin documentar si `rrhh_gerontalia` difiere funcionalmente de `rrhh` más allá del alcance de sociedades.
+- Pendiente: definir si se requieren tests automatizados para las policies de RLS (fichajes y CRM-Residencias).

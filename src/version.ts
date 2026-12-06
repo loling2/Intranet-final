@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.15';
+export const APP_VERSION = 'v1.0.16';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,15 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.16',
+    date: '2026-12-07',
+    changes: [
+      'CRM-Residencias operativo: listado de residentes con búsqueda, alta y edición de fichas',
+      'Todas las pestañas permiten introducir datos: contactos, estancias, enseres, documentos, información médica, tratamientos, sujeciones, valoraciones, seguimientos, controles, cuidados, reuniones, actividades e incidencias',
+      'Pestañas de áreas profesionales con registros propios por residente',
     ],
   },
   {

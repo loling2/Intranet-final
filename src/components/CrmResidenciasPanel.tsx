@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  Ambulance,
   BedDouble,
   Building2,
   CalendarDays,
@@ -28,6 +29,7 @@ import { supabase } from '../supabaseClient';
 import ProfileSwitcher, { type ProfileOption } from './ProfileSwitcher';
 import ChangePasswordModal from './ChangePasswordModal';
 import SocietySwitcher from '../SocietySwitcher';
+import { jsPDF } from 'jspdf';
 
 interface CrmResidenciasPestana {
   id: string;
@@ -322,6 +324,152 @@ function LoadingState() {
   return <div className="text-center py-12"><Clock size={24} className="mx-auto mb-2 animate-spin" style={{ color: '#047857' }} /><p className="text-sm" style={{ color: '#64748B' }}>Cargando información...</p></div>;
 }
 
+interface DerivacionReportData {
+  resident: Residente;
+  centerName: string;
+  derivacion: { fecha_hora: string; motivo: string; destino: string; medio_transporte: string };
+  contacts: Record<string, unknown>[];
+  addresses: Record<string, unknown>[];
+  extra: Record<string, unknown> | null;
+  medicalReports: Record<string, unknown>[];
+  treatments: Record<string, unknown>[];
+  restraints: Record<string, unknown>[];
+  observations: Record<string, unknown>[];
+}
+
+function reportValue(row: Record<string, unknown> | null, key: string): string {
+  const value = row?.[key];
+  if (value === null || value === undefined || value === '') return 'Sin datos';
+  if (typeof value === 'boolean') return value ? 'Sí' : 'No';
+  return String(value);
+}
+
+function buildDerivacionPdf(data: DerivacionReportData): jsPDF {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  let y = 16;
+
+  const ensureSpace = (height: number) => {
+    if (y + height > pageHeight - 14) { doc.addPage(); y = 16; }
+  };
+  const line = (label: string, value: string) => {
+    const lines = doc.splitTextToSize(`${label}: ${value}`, pageWidth - margin * 2);
+    ensureSpace(lines.length * 4.5 + 2);
+    doc.setFont('helvetica', 'normal');
+    doc.text(lines, margin, y);
+    y += lines.length * 4.5 + 1.5;
+  };
+  const section = (title: string) => {
+    ensureSpace(12);
+    y += 3;
+    doc.setFillColor(15, 23, 42);
+    doc.rect(margin, y - 4, pageWidth - margin * 2, 7, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(title, margin + 3, y + 0.5);
+    doc.setTextColor(15, 23, 42);
+    y += 8;
+  };
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.setTextColor(15, 23, 42);
+  doc.text('INFORME DE DERIVACIÓN', margin, y);
+  y += 7;
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.text('CRM-Residencias · Portal de Empleados Resican', margin, y);
+  y += 5;
+  doc.setDrawColor(148, 163, 184);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 7;
+
+  section('DATOS DE LA DERIVACIÓN');
+  line('Fecha y hora', new Date(data.derivacion.fecha_hora).toLocaleString('es-ES'));
+  line('Destino', data.derivacion.destino);
+  line('Medio de transporte', data.derivacion.medio_transporte);
+  line('Motivo', data.derivacion.motivo);
+
+  section('DATOS PERSONALES');
+  line('Nombre', `${data.resident.nombre} ${data.resident.apellidos}`.trim());
+  line('Centro', data.centerName);
+  line('Código de residente', data.resident.codigo ?? 'Sin datos');
+  line('DNI/NIE', data.resident.dni ?? 'Sin datos');
+  line('Número de Seguridad Social', data.resident.numero_seguridad_social ?? 'Sin datos');
+  line('CIP / tarjeta sanitaria', data.resident.cip_aut ?? 'Sin datos');
+  line('Fecha de nacimiento', data.resident.fecha_nacimiento ?? 'Sin datos');
+  line('Sexo', data.resident.sexo ?? 'Sin datos');
+  line('Habitación y cama', `${data.resident.habitacion ?? 'Sin datos'} / ${data.resident.cama ?? 'Sin datos'}`);
+  line('Fecha de ingreso', data.resident.fecha_ingreso ?? 'Sin datos');
+
+  section('CONTACTO FAMILIAR');
+  if (!data.contacts.length) line('Contacto', 'Sin datos');
+  data.contacts.forEach((contact, index) => {
+    line(`Contacto ${index + 1}`, `${reportValue(contact, 'nombre')} · ${reportValue(contact, 'parentesco')}`);
+    line('Identificación', reportValue(contact, 'numero_identificacion'));
+    line('Teléfono / email', `${reportValue(contact, 'telefono')} / ${reportValue(contact, 'email')}`);
+  });
+  data.addresses.forEach((address, index) => line(`Dirección ${index + 1}`, `${reportValue(address, 'domicilio')}, ${reportValue(address, 'municipio')} · Teléfono: ${reportValue(address, 'telefono')}`));
+
+  section('DATOS ADICIONALES');
+  const extraFields: [string, string][] = [
+    ['Tipo de estancia', 'tipo_estancia'], ['Pagador', 'pagador'], ['Avalista', 'avalista'],
+    ['Representante legal', 'representante_legal'], ['Grupo', 'grupo'], ['Seguro privado', 'seguro_privado'],
+    ['Seguro de accidentes', 'seguro_accidentes'], ['Voluntades escritas', 'voluntades_escritas'],
+    ['Observaciones', 'observaciones'],
+  ];
+  extraFields.forEach(([label, key]) => line(label, reportValue(data.extra, key)));
+
+  section('INFORMACIÓN MÉDICA');
+  if (!data.medicalReports.length) line('Informes médicos', 'Sin datos');
+  data.medicalReports.forEach((report, index) => {
+    line(`Informe ${index + 1} · Fecha`, reportValue(report, 'fecha'));
+    line('Alergias', reportValue(report, 'alergias'));
+    line('Patologías', reportValue(report, 'patologias'));
+    line('Antecedentes', reportValue(report, 'antecedentes'));
+    line('Medicación actual', reportValue(report, 'medicacion_actual'));
+    line('Dieta', reportValue(report, 'dieta'));
+    line('Estado actual', reportValue(report, 'estado_actual'));
+    line('Pruebas diagnósticas', reportValue(report, 'pruebas_diagnosticas'));
+  });
+
+  section('TRATAMIENTOS');
+  if (!data.treatments.length) line('Tratamientos', 'Sin datos');
+  data.treatments.forEach((treatment, index) => {
+    line(`Tratamiento ${index + 1}`, reportValue(treatment, 'descripcion'));
+    line('Principio activo y vía', `${reportValue(treatment, 'principio_activo')} · ${reportValue(treatment, 'via_administracion')}`);
+    line('Pauta', reportValue(treatment, 'pauta_especial'));
+    line('Indicación', reportValue(treatment, 'indicacion'));
+    line('Estado', reportValue(treatment, 'activo'));
+  });
+
+  section('SUJECIONES Y OBSERVACIONES');
+  if (!data.restraints.length) line('Sujeciones', 'Sin datos');
+  data.restraints.forEach((restraint, index) => line(`Sujeción ${index + 1}`, `${reportValue(restraint, 'tipo_sujecion')} · Motivo: ${reportValue(restraint, 'motivo')}`));
+  if (!data.observations.length) line('Observaciones', 'Sin datos');
+  data.observations.forEach((observation) => line(new Date(reportValue(observation, 'fecha')).toLocaleDateString('es-ES'), reportValue(observation, 'texto')));
+
+  ensureSpace(18);
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`Documento generado el ${new Date().toLocaleString('es-ES')} · Uso sanitario y asistencial`, margin, pageHeight - 9);
+  return doc;
+}
+
+function DerivacionModal({ onClose, onConfirm, loading, error }: { onClose: () => void; onConfirm: (pin: string, motivo: string) => void; loading: boolean; error: string }) {
+  const [pin, setPin] = useState('');
+  const [motivo, setMotivo] = useState('Derivación a urgencias');
+  return <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
+    <div className="w-full max-w-md rounded-2xl overflow-hidden shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+      <div className="px-5 py-4 flex items-center justify-between" style={{ backgroundColor: '#991B1B' }}><div className="flex items-center gap-3"><Ambulance size={20} className="text-white" /><div><h3 className="font-bold text-white">Derivación sanitaria</h3><p className="text-xs" style={{ color: '#FECACA' }}>Se generará el informe para urgencias</p></div></div><button onClick={onClose} className="p-1.5 rounded-lg cursor-pointer" style={{ color: '#FFFFFF' }}><X size={17} /></button></div>
+      <div className="p-5 space-y-4"><div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>Motivo de la derivación</label><textarea value={motivo} onChange={(event) => setMotivo(event.target.value)} rows={3} className="w-full rounded-lg px-3 py-2 text-sm outline-none resize-y" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /></div><div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce tu PIN" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /></div>{error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}<div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => onConfirm(pin, motivo)} disabled={loading || pin.length < 4 || !motivo.trim()} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <Ambulance size={14} />}{loading ? 'Generando informe...' : 'Confirmar y generar'}</button></div></div>
+    </div>
+  </div>;
+}
+
 export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmployee, availableProfiles, onNavigateProfile }: CrmResidenciasPanelProps) {
   const [pestanas, setPestanas] = useState<CrmResidenciasPestana[]>([]);
   const [residentes, setResidentes] = useState<Residente[]>([]);
@@ -338,6 +486,9 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const [residentError, setResidentError] = useState('');
   const [moduleCanEdit, setModuleCanEdit] = useState(false);
   const [residentForm, setResidentForm] = useState<Record<string, unknown>>({});
+  const [showDerivacion, setShowDerivacion] = useState(false);
+  const [derivacionLoading, setDerivacionLoading] = useState(false);
+  const [derivacionError, setDerivacionError] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -411,6 +562,61 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     else { setSelectedResident(null); await loadData(); }
   };
 
+  const handleCreateDerivacion = async (pin: string, motivo: string) => {
+    if (!selectedResident) return;
+    setDerivacionLoading(true);
+    setDerivacionError('');
+    const { data: derivacionData, error: derivacionRpcError } = await supabase.rpc('crm_residencias_crear_derivacion', {
+      p_residente_id: selectedResident.id,
+      p_pin: pin,
+      p_motivo: motivo,
+      p_destino: 'Urgencias',
+      p_medio_transporte: 'Ambulancia',
+    });
+    if (derivacionRpcError || !derivacionData || derivacionData.length === 0) {
+      const serverMessage = derivacionRpcError?.message ?? '';
+      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido para tu usuario.' : serverMessage.includes('NOT_AUTHORIZED') ? 'No tienes permiso para generar derivaciones.' : 'No se pudo validar la derivación. Inténtalo de nuevo.';
+      setDerivacionError(message);
+      setDerivacionLoading(false);
+      return;
+    }
+
+    const [contactsResult, addressesResult, extraResult, medicalResult, treatmentsResult, restraintsResult, observationsResult] = await Promise.all([
+      supabase.from('crm_residencias_contactos').select('*').eq('residente_id', selectedResident.id).order('es_principal', { ascending: false }),
+      supabase.from('crm_residencias_direcciones').select('*').eq('residente_id', selectedResident.id),
+      supabase.from('crm_residencias_datos_adicionales').select('*').eq('residente_id', selectedResident.id).maybeSingle(),
+      supabase.from('crm_residencias_informes_medicos').select('*').eq('residente_id', selectedResident.id).order('fecha', { ascending: false }),
+      supabase.from('crm_residencias_tratamientos').select('*').eq('residente_id', selectedResident.id).order('activo', { ascending: false }).order('fecha_inicio', { ascending: false }),
+      supabase.from('crm_residencias_sujeciones').select('*').eq('residente_id', selectedResident.id).order('desde_fecha', { ascending: false }),
+      supabase.from('crm_residencias_observaciones').select('*').eq('residente_id', selectedResident.id).order('fecha', { ascending: false }),
+    ]);
+    const queryResults = [contactsResult, addressesResult, extraResult, medicalResult, treatmentsResult, restraintsResult, observationsResult];
+    if (queryResults.some((result) => result.error)) {
+      setDerivacionError('La derivación se ha registrado, pero no se pudo reunir toda la información del informe.');
+      setDerivacionLoading(false);
+      return;
+    }
+
+    const derivacion = (derivacionData as { derivacion_id: string; fecha_hora: string }[])[0];
+    const reportData: DerivacionReportData = {
+      resident: selectedResident,
+      centerName: centerName(selectedResident.centro_id),
+      derivacion: { fecha_hora: derivacion.fecha_hora, motivo, destino: 'Urgencias', medio_transporte: 'Ambulancia' },
+      contacts: (contactsResult.data ?? []) as Record<string, unknown>[],
+      addresses: (addressesResult.data ?? []) as Record<string, unknown>[],
+      extra: (extraResult.data ?? null) as Record<string, unknown> | null,
+      medicalReports: (medicalResult.data ?? []) as Record<string, unknown>[],
+      treatments: (treatmentsResult.data ?? []) as Record<string, unknown>[],
+      restraints: (restraintsResult.data ?? []) as Record<string, unknown>[],
+      observations: (observationsResult.data ?? []) as Record<string, unknown>[],
+    };
+    const pdf = buildDerivacionPdf(reportData);
+    const safeName = `${selectedResident.nombre}_${selectedResident.apellidos}`.trim().replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ -]/g, '').replace(/\s+/g, '_');
+    pdf.save(`Derivacion_${safeName}.pdf`);
+    setShowDerivacion(false);
+    setDerivacionLoading(false);
+  };
+
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
       {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
@@ -438,7 +644,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           </div>
         ) : (
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={() => setSelectedResident(null)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #E2E8F0' }}><ChevronLeft size={14} />Volver a residentes</button><div className="flex items-center gap-2">{moduleCanEdit && <button onClick={() => openResidentForm(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0369A1', border: '1px solid #BFDBFE' }}><Pencil size={14} />Editar ficha</button>}{moduleCanEdit && <button onClick={() => deleteResident(selectedResident)} className="p-2 rounded-lg cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Eliminar expediente"><Trash2 size={15} /></button>}</div></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={() => setSelectedResident(null)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #E2E8F0' }}><ChevronLeft size={14} />Volver a residentes</button><div className="flex items-center gap-2">{moduleCanEdit && <button onClick={() => { setDerivacionError(''); setShowDerivacion(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold cursor-pointer shadow-sm" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}><Ambulance size={15} />Derivación</button>}{moduleCanEdit && <button onClick={() => openResidentForm(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0369A1', border: '1px solid #BFDBFE' }}><Pencil size={14} />Editar ficha</button>}{moduleCanEdit && <button onClick={() => deleteResident(selectedResident)} className="p-2 rounded-lg cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Eliminar expediente"><Trash2 size={15} /></button>}</div></div>
             <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex flex-wrap items-center gap-4"><div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={26} style={{ color: '#047857' }} /></div><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{selectedResident.nombre} {selectedResident.apellidos}</h2><div className="flex flex-wrap gap-2 mt-1"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>{centerName(selectedResident.centro_id)}</span>{selectedResident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {selectedResident.habitacion}</span>}{selectedResident.dni && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>DNI {selectedResident.dni}</span>}</div></div></div></div>
             {activeTab === 'residentes' ? <ResidentSummary resident={selectedResident} centerName={centerName(selectedResident.centro_id)} /> : activePestana ? <RecordModule residentId={selectedResident.id} tab={activePestana} canEdit={moduleCanEdit} /> : null}
           </div>
@@ -446,6 +652,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
       </main>
 
       {showResidentForm && <ResidentForm fields={residentFields} form={residentForm} setForm={setResidentForm} centros={centros} onClose={() => setShowResidentForm(false)} onSave={saveResident} saving={residentSaving} error={residentError} editing={Boolean(editingResident)} />}
+      {showDerivacion && <DerivacionModal onClose={() => { if (!derivacionLoading) setShowDerivacion(false); }} onConfirm={handleCreateDerivacion} loading={derivacionLoading} error={derivacionError} />}
     </div>
   );
 }

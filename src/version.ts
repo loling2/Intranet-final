@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.16';
+export const APP_VERSION = 'v1.0.17';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,15 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.17',
+    date: '2026-12-07',
+    changes: [
+      'Botón rojo de Derivación sanitaria dentro de la ficha de cada residente',
+      'Validación del PIN de fichaje y registro persistente de cada derivación a urgencias',
+      'Informe PDF descargable con datos personales, contactos, alergias, patologías, medicación y tratamientos',
     ],
   },
   {

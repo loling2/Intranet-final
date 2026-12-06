@@ -41,6 +41,7 @@ const ALL_TABS: TabDef[] = [
   { id: 'cuadrantes',     label: 'Cuadrantes',             icon: CalendarDays },
   { id: 'seguros',        label: 'Seguros',                icon: ShieldCheck },
   { id: 'movilidad',      label: 'Movilidad',              icon: MapPin },
+  { id: 'crm-residencias', label: 'CRM-Residencias',       icon: BedSingle },
 ];
 
 interface RoleDef {
@@ -64,6 +65,7 @@ const BUILT_IN_ROLES: RoleDef[] = [
   { id: 'administrador_gerontalia', label: 'Admin Gerontalia',          color: '#B91C1C', bg: '#FEF2F2', border: '#FECACA', isBuiltIn: true },
   { id: 'supervisor_gerontalia',     label: 'Supervisor Gerontalia',     color: '#6D28D9', bg: '#F5F3FF', border: '#DDD6FE', isBuiltIn: true },
   { id: 'prevencion_gerontalia',     label: 'Prevencion Gerontalia',     color: '#B45309', bg: '#FFFBEB', border: '#FDE68A', isBuiltIn: true },
+  { id: 'crm_residencias',           label: 'CRM-Residencias',           color: '#047857', bg: '#ECFDF5', border: '#A7F3D0', isBuiltIn: true },
 ];
 
 const CUSTOM_PALETTE = [

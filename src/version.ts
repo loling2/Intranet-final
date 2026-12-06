@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.14';
+export const APP_VERSION = 'v1.0.15';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.15',
+    date: '2026-12-06',
+    changes: [
+      'Nuevo perfil de acceso CRM-Residencias disponible al crear y editar usuarios',
+      'Panel CRM-Residencias con sus pestañas configurables por secciones',
     ],
   },
 ];

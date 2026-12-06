@@ -27,6 +27,7 @@ const ROLE_COLORS: Record<AppRole, { bg: string; text: string; border: string; l
   supervisor_gerontalia:     { bg: '#F5F3FF', text: '#7C3AED', border: '#DDD6FE', label: 'Supervisor Gerontalia' },
   prevencion_gerontalia:      { bg: '#FFFBEB', text: '#D97706', border: '#FDE68A', label: 'Prevencion Gerontalia' },
   coordinador:                { bg: '#F0FDFA', text: '#0F766E', border: '#99F6E4', label: 'Coordinador' },
+  crm_residencias:            { bg: '#ECFDF5', text: '#047857', border: '#A7F3D0', label: 'CRM-Residencias' },
 };
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -84,8 +85,8 @@ function InviteModal({ onClose, onInvited, currentUserRole }: InviteModalProps) 
   const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   const availableRoles: AppRole[] = currentUserRole === 'admin'
-    ? ['admin', 'rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'employee', 'rrhh_gerontalia', 'administrador_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia']
-    : ['rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'employee', 'rrhh_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia'];
+    ? ['admin', 'rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'crm_residencias', 'employee', 'rrhh_gerontalia', 'administrador_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia']
+    : ['rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'crm_residencias', 'employee', 'rrhh_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia'];
 
   const toggleRole = (r: AppRole) => {
     if (r === 'employee') return; // empleado is always on
@@ -551,8 +552,8 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
   const metaDirty = rolesChanged || activo !== user.activo || societiesChanged || profesionChanged;
 
   const availableRoles: AppRole[] = currentUserRole === 'admin'
-    ? ['admin', 'rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'employee', 'rrhh_gerontalia', 'administrador_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia']
-    : ['rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'employee', 'rrhh_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia'];
+    ? ['admin', 'rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'crm_residencias', 'employee', 'rrhh_gerontalia', 'administrador_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia']
+    : ['rrhh', 'prevencion', 'supervisor', 'coordinador', 'administracion', 'formacion', 'calidad', 'crm', 'crm_residencias', 'employee', 'rrhh_gerontalia', 'supervisor_gerontalia', 'prevencion_gerontalia'];
 
   const rc = ROLE_COLORS[user.role] ?? ROLE_COLORS['employee'];
 

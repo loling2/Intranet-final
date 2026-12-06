@@ -22,6 +22,7 @@ import CoordinadorPanel from './components/CoordinadorPanel';
 import CalidadPanel from './CalidadPanel';
 import FormacionPanel from './FormacionPanel';
 import CrmPanel from './components/CrmPanel';
+import CrmResidenciasPanel from './components/CrmResidenciasPanel';
 import CrmQrLectorModal from './components/CrmQrLectorModal';
 import CalidadDocsCard from './components/CalidadDocsCard';
 import { supabase } from './supabaseClient';
@@ -1288,7 +1289,7 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
 }
 
 
-type AppView = 'login' | 'admin' | 'rrhh' | 'prevencion' | 'dashboard' | 'supervisor' | 'coordinador' | 'administracion' | 'calidad' | 'formacion' | 'rrhh_gerontalia' | 'supervisor_gerontalia' | 'crm';
+type AppView = 'login' | 'admin' | 'rrhh' | 'prevencion' | 'dashboard' | 'supervisor' | 'coordinador' | 'administracion' | 'calidad' | 'formacion' | 'rrhh_gerontalia' | 'supervisor_gerontalia' | 'crm' | 'crm_residencias';
 
 interface SessionState {
   email: string;
@@ -1538,6 +1539,8 @@ export default function LoginPage() {
         initialView = 'formacion';
       } else if (firstStaffRole === 'crm') {
         initialView = 'crm';
+      } else if (firstStaffRole === 'crm_residencias') {
+        initialView = 'crm_residencias';
       } else {
         if (resolvedSocietyId) setSelectedId(resolvedSocietyId);
       }
@@ -1643,6 +1646,7 @@ export default function LoginPage() {
     if (sessionRoles.includes('calidad')) profileOptions.push({ label: 'Protocolos', view: 'calidad', icon: CheckCircle2, color: '#0369A1' });
     if (sessionRoles.includes('formacion')) profileOptions.push({ label: 'Formacion', view: 'formacion', icon: ClipboardCheck, color: '#0D9488' });
     profileOptions.push({ label: 'CRM', view: 'crm', icon: Users, color: '#0369A1' });
+    profileOptions.push({ label: 'CRM-Residencias', view: 'crm_residencias', icon: Building2, color: '#047857' });
     profileOptions.push({ label: 'Empleado', view: 'dashboard', icon: Users, color: '#16A34A' });
 
     if (session.view === 'prevencion') {
@@ -1764,6 +1768,22 @@ export default function LoginPage() {
         <AuthProvider>
           <SocietyProvider defaultSocietyId={session.activeSocietyId ?? undefined} lockedSocietyId={lockedSocietyId}>
             <CrmPanel
+              email={session.email}
+              onLogout={handleLogout}
+              onNavigateEmployee={() => handleNavigate('dashboard')}
+              availableProfiles={profileOptions}
+              onNavigateProfile={(v) => handleNavigate(v as AppView)}
+            />
+          </SocietyProvider>
+        </AuthProvider>
+      );
+    }
+
+    if (session.view === 'crm_residencias') {
+      return (
+        <AuthProvider>
+          <SocietyProvider defaultSocietyId={session.activeSocietyId ?? undefined} lockedSocietyId={lockedSocietyId}>
+            <CrmResidenciasPanel
               email={session.email}
               onLogout={handleLogout}
               onNavigateEmployee={() => handleNavigate('dashboard')}

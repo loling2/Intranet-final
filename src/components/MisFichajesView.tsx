@@ -122,6 +122,73 @@ function effectiveTs(f: Fichaje): string {
   return f.timestamp_corregido ?? f.timestamp;
 }
 
+function mergeCorreccionesIntoFichajes(fichajes: Fichaje[], correcciones: Correccion[]): Fichaje[] {
+  const result = fichajes.map((f) => ({ ...f }));
+  const aprobadas = correcciones
+    .filter((c) => c.estado === 'aprobada' && (c.entrada_propuesta || c.salida_propuesta))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  for (const correccion of aprobadas) {
+    if (!correccion.empleado_id) continue;
+    const dayIndexes = result
+      .map((f, index) => ({ f, index }))
+      .filter(({ f }) => f.empleado_id === correccion.empleado_id && f.fecha === correccion.fecha);
+    const entradaIndex = dayIndexes.find(({ f }) => f.tipo_evento === 'entrada')?.index;
+    const salidaIndexes = dayIndexes.filter(({ f }) => f.tipo_evento === 'salida').map(({ index }) => index);
+    const salidaIndex = salidaIndexes[salidaIndexes.length - 1];
+
+    if (correccion.entrada_propuesta && entradaIndex !== undefined) {
+      result[entradaIndex] = {
+        ...result[entradaIndex],
+        timestamp_corregido: correccion.entrada_propuesta,
+        motivo_correccion: correccion.motivo,
+      };
+    } else if (correccion.entrada_propuesta) {
+      result.push({
+        id: `correccion-${correccion.id}-entrada`,
+        empleado_id: correccion.empleado_id,
+        nombre_empleado: correccion.nombre_empleado,
+        fecha: correccion.fecha,
+        timestamp: correccion.entrada_propuesta,
+        tipo_evento: 'entrada',
+        dispositivo: null,
+        ubicacion: null,
+        nota_correccion: 'Entrada corregida aprobada',
+        timestamp_corregido: null,
+        motivo_correccion: correccion.motivo,
+      });
+    }
+
+    if (correccion.salida_propuesta && salidaIndex !== undefined) {
+      result[salidaIndex] = {
+        ...result[salidaIndex],
+        timestamp_corregido: correccion.salida_propuesta,
+        motivo_correccion: correccion.motivo,
+      };
+    } else if (correccion.salida_propuesta) {
+      result.push({
+        id: `correccion-${correccion.id}-salida`,
+        empleado_id: correccion.empleado_id,
+        nombre_empleado: correccion.nombre_empleado,
+        fecha: correccion.fecha,
+        timestamp: correccion.salida_propuesta,
+        tipo_evento: 'salida',
+        dispositivo: null,
+        ubicacion: null,
+        nota_correccion: 'Salida corregida aprobada',
+        timestamp_corregido: null,
+        motivo_correccion: correccion.motivo,
+      });
+    }
+  }
+
+  return result;
+}
+
+function canRequestCorrection(jornada: JornadaResumen): boolean {
+  return incidentType(jornada.duracion_neta) !== null || jornada.entrada === null || jornada.salida === null;
+}
+
 function buildResumenes(fichajes: Fichaje[]): JornadaResumen[] {
   const sorted = [...fichajes].sort((a, b) => effectiveTs(a).localeCompare(effectiveTs(b)));
 
@@ -415,9 +482,6 @@ function CorrectionModal({ jornada, nombreEmpleado, empleadoSociedadId, onClose,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const isAusencia = jornada.entrada === null && jornada.salida === null;
-
-  const entradaProp = (entradaHora || entradaMin) ? `${entradaHora}:${entradaMin}` : '';
-  const salidaProp = (salidaHora || salidaMin) ? `${salidaHora}:${salidaMin}` : '';
 
   const handleSave = async () => {
     setError('');
@@ -789,7 +853,8 @@ export default function MisFichajesView({ theme, userId }: Props) {
     return diffDays <= MAX_RANGE_DAYS;
   })();
 
-  const filteredFichajes = fichajes.filter((f) => {
+  const displayFichajes = mergeCorreccionesIntoFichajes(fichajes, correcciones);
+  const filteredFichajes = displayFichajes.filter((f) => {
     if (desde && f.fecha < desde) return false;
     if (hasta && f.fecha > hasta) return false;
     return true;
@@ -1017,8 +1082,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                   const groupIncidences = grupo.jornadas.map((jornada) => incidentType(jornada.duracion_neta)).filter(Boolean);
                   const groupInc = groupIncidences.includes('excess') ? 'excess' : groupIncidences.includes('deficit') ? 'deficit' : null;
                   const corrForDate = correcciones.filter((c) => c.fecha === grupo.fecha);
-                  const hasPendiente = corrForDate.some((c) => c.estado === 'pendiente');
-                  const hasAprobada = corrForDate.some((c) => c.estado === 'aprobada');
+                  const correctionTargetJornada = grupo.jornadas.find(canRequestCorrection) ?? first;
                   const ausenciaAprobada = corrForDate.find((c) => c.estado === 'aprobada' && c.clasificacion_ausencia && c.clasificacion_ausencia !== 'no_fichado');
                   const ausenciaLabel = ausenciaAprobada?.clasificacion_ausencia === 'dia_libre' ? 'Día libre' : ausenciaAprobada?.clasificacion_ausencia === 'dia_compensado' ? 'Compensatorio' : ausenciaAprobada?.clasificacion_ausencia === 'festivo' ? 'Festivo' : ausenciaAprobada?.clasificacion_ausencia === 'asuntos_propios' ? 'Permiso' : null;
                   const toggleDate = () => setExpandedDates((current) => {
@@ -1032,6 +1096,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                       {inc === 'deficit' && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' }}><ChevronDown size={10} /> Déficit</span>}
                       {!inc && jornada.duracion_neta !== null && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#F0FDF4', color: '#16A34A', border: '1px solid #BBF7D0' }}><CheckCircle2 size={11} /> Normal</span>}
                       {!inc && jornada.duracion_neta === null && jornada.entrada === null && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA' }}><AlertTriangle size={10} /> No fichado</span>}
+                      {!inc && jornada.duracion_neta === null && jornada.entrada !== null && jornada.salida === null && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA' }}><AlertTriangle size={10} /> Fichaje incompleto</span>}
                     </>
                   );
                   const renderAction = (jornada: JornadaResumen) => {
@@ -1039,6 +1104,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                     const activeCorrecciones = jornadaCorrecciones.filter((c) => c.estado === 'aprobada' || c.estado === 'pendiente');
                     if (activeCorrecciones.some((c) => c.estado === 'aprobada')) return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#F0FDF4', color: '#16A34A', border: '1px solid #BBF7D0' }}><CheckCircle2 size={11} /> Resuelta</span>;
                     if (activeCorrecciones.some((c) => c.estado === 'pendiente')) return <span className="text-xs font-medium" style={{ color: '#D97706' }}>Petición enviada</span>;
+                    if (!canRequestCorrection(jornada)) return <span className="text-xs" style={{ color: theme.textSecondary }}>—</span>;
                     return <button onClick={() => setCorrectionTarget(jornada)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-150 hover:opacity-80" style={{ backgroundColor: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' }}><AlertTriangle size={11} /> Corregir</button>;
                   };
                   return (
@@ -1065,7 +1131,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                         <td className="px-4 py-3 text-xs" style={{ color: '#7C3AED' }}>{grupo.jornadas.filter((jornada) => jornada.permiso).length > 1 ? 'Varios' : first.permiso ? formatTime(first.permiso) : <span style={{ color: '#CBD5E1' }}>—</span>}</td>
                         <td className="px-4 py-3 text-sm font-bold" style={{ color: grupo.totalMinutos !== null ? (groupInc ? '#DC2626' : theme.primary) : first.entrada === null ? '#DC2626' : '#CBD5E1' }}>{grupo.totalMinutos === null && first.entrada === null ? 'No fichado' : formatDuration(grupo.totalMinutos)}</td>
                         <td className="px-4 py-3">{ausenciaLabel ? <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#EFF6FF', color: '#2563EB', border: '1px solid #BFDBFE' }}>{ausenciaLabel}</span> : groupInc ? renderIncident(groupInc, first) : groupIncidences.length > 1 ? <span className="text-xs font-semibold" style={{ color: '#D97706' }}>Varias incidencias</span> : renderIncident(null, first)}</td>
-                        <td className="px-4 py-3">{renderAction(first)}</td>
+                        <td className="px-4 py-3">{renderAction(correctionTargetJornada)}</td>
                       </tr>
                       {isExpanded && grupo.jornadas.map((jornada, index) => {
                         const inc = incidentType(jornada.duracion_neta);

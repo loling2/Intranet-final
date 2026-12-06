@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  AlertTriangle, RefreshCw, Check, X, FileText,
+  AlertTriangle, RefreshCw, Check, X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
@@ -44,6 +44,8 @@ export default function CorreccionesFichajesModule() {
   const { profile } = useAuth();
   const allRoles: string[] = [...(profile?.roles ?? []), ...(profile?.role ? [profile.role] : [])];
   const isSupervisor = allRoles.includes('supervisor') || allRoles.includes('coordinador');
+  const isCoordinador = allRoles.includes('coordinador');
+  const hasSupervisorRole = allRoles.includes('supervisor');
   const [correcciones, setCorrecciones] = useState<Correccion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -66,8 +68,8 @@ export default function CorreccionesFichajesModule() {
       // If supervisor or coordinador, filter to only their employees' corrections
       const ids: string[] = [];
       if (isSupervisor && profile) {
-        const esCoordinador = allRoles.includes('coordinador');
-        const esSupervisor = allRoles.includes('supervisor');
+        const esCoordinador = isCoordinador;
+        const esSupervisor = hasSupervisorRole;
         if (esCoordinador) {
           // Coordinador: get all supervisors assigned to them, then aggregate their employees
           const { data: supRows } = await supabase
@@ -109,7 +111,7 @@ export default function CorreccionesFichajesModule() {
     } finally {
       setLoading(false);
     }
-  }, [isSupervisor, profile]);
+  }, [isSupervisor, isCoordinador, hasSupervisorRole, profile]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPage(1); }, [filterEstado]);
@@ -133,21 +135,13 @@ export default function CorreccionesFichajesModule() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Sin sesión activa');
-      const { data: profile } = await supabase.from('user_profiles').select('nombre').eq('id', user.id).maybeSingle();
-      const validadorNombre = (profile as { nombre?: string } | null)?.nombre ?? user.email ?? '';
-      const now = new Date().toISOString();
-      const { error: updateError } = await supabase
-        .from('fichajes_correcciones')
-        .update({
-          estado: 'aprobada',
-          clasificacion_ausencia: clasificacion,
-          validado_por: user.id,
-          validado_por_nombre: validadorNombre,
-          validado_at: now,
-          updated_at: now,
-        })
-        .eq('id', c.id);
-      if (updateError) throw updateError;
+      const { error: approvalError } = await supabase.rpc('aprobar_fichaje_correccion', {
+        p_correction_id: c.id,
+        p_aprobar: true,
+        p_respuesta: null,
+        p_clasificacion: clasificacion,
+      });
+      if (approvalError) throw new Error('No se pudo validar la petición.');
       await load();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Error al clasificar la petición');
@@ -163,97 +157,15 @@ export default function CorreccionesFichajesModule() {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Sin sesión activa');
-      const { data: profile } = await supabase.from('user_profiles').select('nombre').eq('id', user.id).maybeSingle();
-      const validadorNombre = (profile as { nombre?: string } | null)?.nombre ?? user.email ?? '';
-
       const c = respuestaModal.correccion;
-      const nuevoEstado = respuestaModal.accion === 'aprobar' ? 'aprobada' : 'rechazada';
 
-      const updatePayload: Record<string, unknown> = {
-        estado: nuevoEstado,
-        validado_por: user.id,
-        validado_por_nombre: validadorNombre,
-        respuesta_rrhh: respuesta.trim() || null,
-        validado_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      const { error: updErr } = await supabase
-        .from('fichajes_correcciones')
-        .update(updatePayload)
-        .eq('id', c.id);
-      if (updErr) throw updErr;
-
-      // If approved, apply the corrected times to the underlying fichaje rows.
-      // The original `timestamp` is NEVER touched — we write to `timestamp_corregido`.
-      if (respuestaModal.accion === 'aprobar') {
-        const notaAprobacion = `Corrección aprobada por ${validadorNombre}: ${c.motivo}`;
-        const baseUpdate = {
-          nota_correccion: notaAprobacion,
-          motivo_correccion: c.motivo,
-          corregido_por: validadorNombre,
-          corregido_at: new Date().toISOString(),
-        };
-
-        // The correction request stores entrada_propuesta / salida_propuesta.
-        // We need to find the original entrada and salida fichaje rows for that
-        // date+employee and stamp the corrected time on each one individually.
-        if (c.entrada_propuesta || c.salida_propuesta) {
-          // Fetch today's fichajes for this employee to find entrada/salida rows.
-          // Use empleado_id (reliable) instead of nombre_empleado (can differ between user_profiles and empleados).
-          let fichajeQuery = supabase
-            .from('fichajes')
-            .select('id, tipo_evento, timestamp')
-            .eq('fecha', c.fecha)
-            .order('timestamp', { ascending: true });
-          if (c.empleado_id) {
-            fichajeQuery = fichajeQuery.eq('empleado_id', c.empleado_id);
-          } else {
-            fichajeQuery = fichajeQuery.eq('nombre_empleado', c.nombre_empleado);
-          }
-          const { data: dayFichajes } = await fichajeQuery;
-
-          const rows = (dayFichajes ?? []) as { id: string; tipo_evento: string; timestamp: string }[];
-
-          const fichajeErrors: string[] = [];
-
-          if (c.entrada_propuesta) {
-            const entradaRow = rows.find((r) => r.tipo_evento === 'entrada');
-            if (entradaRow) {
-              const { error: fichErr } = await supabase
-                .from('fichajes')
-                .update({ ...baseUpdate, timestamp_corregido: c.entrada_propuesta })
-                .eq('id', entradaRow.id);
-              if (fichErr) fichajeErrors.push(`entrada: ${fichErr.message}`);
-            }
-          }
-
-          if (c.salida_propuesta) {
-            const salidaRow = [...rows].reverse().find((r) => r.tipo_evento === 'salida');
-            if (salidaRow) {
-              const { error: fichErr } = await supabase
-                .from('fichajes')
-                .update({ ...baseUpdate, timestamp_corregido: c.salida_propuesta })
-                .eq('id', salidaRow.id);
-              if (fichErr) fichajeErrors.push(`salida: ${fichErr.message}`);
-            }
-          }
-
-          if (fichajeErrors.length > 0) {
-            setError(`La petición fue aprobada pero no se pudo aplicar la hora corregida al fichaje: ${fichajeErrors.join('; ')}`);
-          }
-        }
-
-        // Also keep the legacy single-fichaje_id update as a fallback note
-        if (c.fichaje_id) {
-          const { error: legacyErr } = await supabase
-            .from('fichajes')
-            .update({ nota_correccion: notaAprobacion })
-            .eq('id', c.fichaje_id);
-          if (legacyErr) {
-            console.warn('No se pudo actualizar nota en fichaje legacy:', legacyErr.message);
-          }
-        }
-      }
+      const { error: approvalError } = await supabase.rpc('aprobar_fichaje_correccion', {
+        p_correction_id: c.id,
+        p_aprobar: respuestaModal.accion === 'aprobar',
+        p_respuesta: respuesta.trim() || null,
+        p_clasificacion: null,
+      });
+      if (approvalError) throw new Error('No se pudo validar la petición.');
 
       setRespuestaModal(null);
       setRespuesta('');

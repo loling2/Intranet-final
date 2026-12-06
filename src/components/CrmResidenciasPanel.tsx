@@ -458,10 +458,25 @@ function buildDerivacionPdf(data: DerivacionReportData): jsPDF {
 function DerivacionModal({ onClose, onConfirm, loading, error }: { onClose: () => void; onConfirm: (pin: string, motivo: string) => void; loading: boolean; error: string }) {
   const [pin, setPin] = useState('');
   const [motivo, setMotivo] = useState('Derivación a urgencias');
+  const [pinSolicitado, setPinSolicitado] = useState(false);
+
+  const confirmar = () => {
+    if (!pinSolicitado) {
+      setPinSolicitado(true);
+      return;
+    }
+    onConfirm(pin, motivo);
+  };
+
   return <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
     <div className="w-full max-w-md rounded-2xl overflow-hidden shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
       <div className="px-5 py-4 flex items-center justify-between" style={{ backgroundColor: '#991B1B' }}><div className="flex items-center gap-3"><Ambulance size={20} className="text-white" /><div><h3 className="font-bold text-white">Derivación sanitaria</h3><p className="text-xs" style={{ color: '#FECACA' }}>Se generará el informe para urgencias</p></div></div><button onClick={onClose} className="p-1.5 rounded-lg cursor-pointer" style={{ color: '#FFFFFF' }}><X size={17} /></button></div>
-      <div className="p-5 space-y-4"><div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>Motivo de la derivación</label><textarea value={motivo} onChange={(event) => setMotivo(event.target.value)} rows={3} className="w-full rounded-lg px-3 py-2 text-sm outline-none resize-y" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /></div><div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce tu PIN" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /></div>{error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}<div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => onConfirm(pin, motivo)} disabled={loading || pin.length < 4 || !motivo.trim()} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <Ambulance size={14} />}{loading ? 'Generando informe...' : 'Confirmar y generar'}</button></div></div>
+      <div className="p-5 space-y-4">
+        <div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>Motivo de la derivación</label><textarea value={motivo} onChange={(event) => setMotivo(event.target.value)} rows={3} className="w-full rounded-lg px-3 py-2 text-sm outline-none resize-y" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /></div>
+        {pinSolicitado && <div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce un PIN de la intranet" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /><p className="text-xs mt-1.5" style={{ color: '#64748B' }}>Puede ser el PIN de cualquier persona activa de la intranet.</p></div>}
+        {error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}
+        <div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={confirmar} disabled={loading || !motivo.trim() || (pinSolicitado && pin.length < 4)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <Ambulance size={14} />}{loading ? 'Generando informe...' : pinSolicitado ? 'Confirmar y generar' : 'Confirmar'}</button></div>
+      </div>
     </div>
   </div>;
 }
@@ -588,7 +603,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     });
     if (derivacionRpcError || !derivacionData || derivacionData.length === 0) {
       const serverMessage = derivacionRpcError?.message ?? '';
-      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido para tu usuario.' : serverMessage.includes('NOT_AUTHORIZED') ? 'No tienes permiso para generar derivaciones.' : 'No se pudo validar la derivación. Inténtalo de nuevo.';
+      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido o no está activo en la intranet.' : serverMessage.includes('MOTIVO_REQUIRED') ? 'Escribe el motivo de la derivación.' : serverMessage.includes('NOT_AUTHORIZED') ? 'No tienes permiso para generar derivaciones.' : 'No se pudo validar la derivación. Inténtalo de nuevo.';
       setDerivacionError(message);
       setDerivacionLoading(false);
       return;

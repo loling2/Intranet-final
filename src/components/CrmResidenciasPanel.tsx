@@ -23,6 +23,7 @@ import ProfileSwitcher, { type ProfileOption } from './ProfileSwitcher';
 import ChangePasswordModal from './ChangePasswordModal';
 import SocietySwitcher from '../SocietySwitcher';
 import { jsPDF } from 'jspdf';
+import CrmResidenciasSeguimientoModule from './CrmResidenciasSeguimientoModule';
 
 interface CrmResidenciasPestana {
   id: string;
@@ -732,7 +733,9 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           </div>
         </div>
 
-        {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : !selectedResident ? (
+        {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : !selectedResident && activeTab === 'seguimiento_diario' ? (
+          <CrmResidenciasSeguimientoModule residentes={residentes} canEdit={moduleCanEdit} />
+        ) : !selectedResident ? (
           <div className="space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{activeTab === 'residentes' ? 'Residentes' : activePestana?.nombre}</h2><p className="text-sm" style={{ color: '#64748B' }}>{activeTab === 'residentes' ? 'Selecciona un residente para abrir su expediente completo.' : 'Selecciona un residente para introducir información en esta pestaña.'}</p></div>{moduleCanEdit && <button onClick={() => openResidentForm()} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><Plus size={14} />Nuevo residente</button>}</div>
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Search size={16} style={{ color: '#64748B' }} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre, DNI o código..." className="flex-1 bg-transparent outline-none text-sm" style={{ color: '#0F172A' }} /></div>
@@ -742,7 +745,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={() => setSelectedResident(null)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #E2E8F0' }}><ChevronLeft size={14} />Volver a residentes</button><div className="flex items-center gap-2">{moduleCanEdit && <button onClick={() => { setDerivacionError(''); setShowDerivacion(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold cursor-pointer shadow-sm" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}><Ambulance size={15} />Derivación</button>}{moduleCanEdit && <button onClick={() => openResidentForm(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0369A1', border: '1px solid #BFDBFE' }}><Pencil size={14} />Editar ficha</button>}{moduleCanEdit && <button onClick={() => deleteResident(selectedResident)} className="p-2 rounded-lg cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Eliminar expediente"><Trash2 size={15} /></button>}</div></div>
             <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex flex-wrap items-center gap-4"><div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={26} style={{ color: '#047857' }} /></div><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{selectedResident.nombre} {selectedResident.apellidos}</h2><div className="flex flex-wrap gap-2 mt-1"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>{centerName(selectedResident.centro_id)}</span>{selectedResident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {selectedResident.habitacion}</span>}{selectedResident.dni && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>DNI {selectedResident.dni}</span>}</div></div></div></div>
-            {activeTab === 'residentes' ? <ResidentSummary resident={selectedResident} centerName={centerName(selectedResident.centro_id)} /> : activePestana ? <RecordModule residentId={selectedResident.id} tab={activePestana} canEdit={moduleCanEdit} /> : null}
+            {activeTab === 'residentes' ? <ResidentSummary resident={selectedResident} centerName={centerName(selectedResident.centro_id)} /> : activeTab === 'seguimiento_diario' ? <CrmResidenciasSeguimientoModule residentes={residentes} residentId={selectedResident.id} canEdit={moduleCanEdit} /> : activePestana ? <RecordModule residentId={selectedResident.id} tab={activePestana} canEdit={moduleCanEdit} /> : null}
           </div>
         )}
       </main>

@@ -24,6 +24,7 @@ import IncidenciasModule from './components/IncidenciasModule';
 import DepartamentosModule from './components/DepartamentosModule';
 import EmailModule from './components/EmailModule';
 import FichajesModule from './components/FichajesModule';
+import CorreccionesFichajesModule from './components/CorreccionesFichajesModule';
 import CuadrantesModule from './components/CuadrantesModule';
 import KioskDevicesPanel from './components/KioskDevicesPanel';
 import CentrosModule from './components/CentrosModule';
@@ -808,7 +809,10 @@ export default function AdminPanel({ email, onLogout, onNavigate, onImpersonate 
         )}
 
         {activeTab === 'fichajes' && (
-          <FichajesModule />
+          <div className="space-y-6">
+            <CorreccionesFichajesModule />
+            <FichajesModule />
+          </div>
         )}
 
         {activeTab === 'cuadrantes' && (

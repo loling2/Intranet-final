@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.20';
+export const APP_VERSION = 'v1.0.21';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.21',
+    date: '2026-12-07',
+    changes: [
+      'RRHH y administración recuperan la visibilidad de fichajes y peticiones de corrección',
+      'Supervisores y coordinadores pueden revisar y validar las peticiones de sus centros con alcance protegido en servidor',
     ],
   },
   {

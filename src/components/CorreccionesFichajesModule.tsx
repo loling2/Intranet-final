@@ -3,7 +3,6 @@ import {
   AlertTriangle, RefreshCw, Check, X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { useAuth } from '../context/AuthContext';
 import { Pagination } from './Pagination';
 
 interface Correccion {
@@ -41,11 +40,6 @@ function formatDateTime(iso: string | null) {
 const CORRECCIONES_PAGE_SIZE = 6;
 
 export default function CorreccionesFichajesModule() {
-  const { profile } = useAuth();
-  const allRoles: string[] = [...(profile?.roles ?? []), ...(profile?.role ? [profile.role] : [])];
-  const isSupervisor = allRoles.includes('supervisor') || allRoles.includes('coordinador');
-  const isCoordinador = allRoles.includes('coordinador');
-  const hasSupervisorRole = allRoles.includes('supervisor');
   const [correcciones, setCorrecciones] = useState<Correccion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,58 +54,19 @@ export default function CorreccionesFichajesModule() {
     setLoading(true);
     setError('');
     try {
-      let query = supabase
+      const { data, error: dbErr } = await supabase
         .from('fichajes_correcciones')
         .select('*')
         .order('created_at', { ascending: false });
-
-      // If supervisor or coordinador, filter to only their employees' corrections
-      const ids: string[] = [];
-      if (isSupervisor && profile) {
-        const esCoordinador = isCoordinador;
-        const esSupervisor = hasSupervisorRole;
-        if (esCoordinador) {
-          // Coordinador: get all supervisors assigned to them, then aggregate their employees
-          const { data: supRows } = await supabase
-            .from('coordinador_supervisores')
-            .select('supervisor_id')
-            .eq('coordinador_id', profile.id);
-          const supervisorIds = ((supRows ?? []) as { supervisor_id: string }[]).map((r) => r.supervisor_id);
-          if (esSupervisor) {
-            const { data: ownIds } = await supabase.rpc('get_supervisor_empleados', { p_supervisor_id: profile.id });
-            ids.push(...(((ownIds ?? []) as { empleado_id: string }[]).map((r) => r.empleado_id)));
-          }
-          for (const sid of supervisorIds) {
-            const { data: moreIds } = await supabase.rpc('get_supervisor_empleados', { p_supervisor_id: sid });
-            ids.push(...(((moreIds ?? []) as { empleado_id: string }[]).map((r) => r.empleado_id)));
-          }
-        } else {
-          // Supervisor: get their own employees
-          const { data: supEmpIds } = await supabase.rpc('get_supervisor_empleados', { p_supervisor_id: profile.id });
-          ids.push(...(((supEmpIds ?? []) as { empleado_id: string }[]).map((r) => r.empleado_id)));
-        }
-        const uniqueIds = [...new Set(ids)];
-        if (uniqueIds.length > 0) {
-          query = query.in('empleado_id', uniqueIds);
-        } else {
-          // Sin asignaciones: solo pueden ver sus propias peticiones
-          query = query.eq('user_id', profile.id);
-        }
-      }
-
-      const { data, error: dbErr } = await query;
       if (dbErr) throw dbErr;
-      let rows = (data ?? []) as Correccion[];
-      if (isSupervisor && profile) {
-        rows = rows.filter((c) => c.user_id === profile.id || (c.empleado_id != null && ids.includes(c.empleado_id)));
-      }
-      setCorrecciones(rows);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error al cargar correcciones');
+      setCorrecciones((data ?? []) as Correccion[]);
+    } catch (cause: unknown) {
+      console.error('Error al cargar las peticiones de corrección', cause);
+      setError('No se pudieron cargar las peticiones de corrección.');
     } finally {
       setLoading(false);
     }
-  }, [isSupervisor, isCoordinador, hasSupervisorRole, profile]);
+  }, []);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPage(1); }, [filterEstado]);
@@ -143,8 +98,9 @@ export default function CorreccionesFichajesModule() {
       });
       if (approvalError) throw new Error('No se pudo validar la petición.');
       await load();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error al clasificar la petición');
+    } catch (cause: unknown) {
+      console.error('Error al clasificar la petición de corrección', cause);
+      setError('No se pudo clasificar la petición.');
     } finally {
       setSaving(false);
     }
@@ -170,8 +126,9 @@ export default function CorreccionesFichajesModule() {
       setRespuestaModal(null);
       setRespuesta('');
       await load();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error al validar la petición');
+    } catch (cause: unknown) {
+      console.error('Error al validar la petición de corrección', cause);
+      setError('No se pudo validar la petición.');
     } finally {
       setSaving(false);
     }

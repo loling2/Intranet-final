@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.19';
+export const APP_VERSION = 'v1.0.20';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,14 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.20',
+    date: '2026-12-07',
+    changes: [
+      'Logs de CRM-Residencias con altas, actualizaciones, cambios de estado y borrados de expedientes',
+      'Supervisores y coordinadores solo consultan los empleados pertenecientes a sus centros asignados',
     ],
   },
   {

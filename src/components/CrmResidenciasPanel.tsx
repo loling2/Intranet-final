@@ -33,6 +33,7 @@ import CrmResidenciasDocumentosModule from './CrmResidenciasDocumentosModule';
 import CrmResidenciasEstadisticasModule from './CrmResidenciasEstadisticasModule';
 import CrmResidenciasTratamientosModule from './CrmResidenciasTratamientosModule';
 import HelpPanel from './HelpPanel';
+import CrmResidenciasLogsModule from './CrmResidenciasLogsModule';
 
 interface CrmResidenciasPestana {
   id: string;
@@ -105,7 +106,7 @@ const SECTION_LABELS: Record<string, string> = {
 
 const SECTION_ORDER = ['general', 'medico', 'enfermeria', 'profesionales', 'interdisciplinar'] as const;
 type CrmSection = typeof SECTION_ORDER[number];
-type ResidenciasPanelTab = 'residentes' | 'incidencias' | 'actividades' | 'actas' | 'tratamientos' | 'estadisticas' | 'calendario' | 'ayuda' | 'permisos';
+type ResidenciasPanelTab = 'residentes' | 'incidencias' | 'actividades' | 'actas' | 'tratamientos' | 'estadisticas' | 'calendario' | 'ayuda' | 'permisos' | 'logs';
 type ResidenciasAction = 'view' | 'create' | 'edit' | 'delete';
 type ResidenciasPermission = Record<ResidenciasAction, boolean>;
 
@@ -605,6 +606,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const centerName = (id: string | null) => centros.find((center) => center.id === id)?.nombre ?? 'Sin centro';
 
   const canManagePermisos = userRoles.some((role) => PERMISOS_MANAGER_ROLES.includes(role));
+  const canViewLogs = userRoles.some((role) => role === 'admin' || role === 'rrhh');
   const panelPermisosLoaded = useRef(false);
   useEffect(() => {
     if (!canManagePermisos || panelPermisosLoaded.current) return;
@@ -803,6 +805,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
               ['calendario', 'Calendario y notas'],
               ['ayuda', 'Ayuda'],
               ...(canManagePermisos ? [['permisos', 'Permisos'] as const] : []),
+              ...(canViewLogs ? [['logs', 'Logs'] as const] : []),
             ] as [ResidenciasPanelTab, string][]).map(([clave, label]) => (
               <button
                 key={clave}
@@ -852,7 +855,9 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           </div>}
         </div>
 
-        {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : panelTab === 'permisos' ? (
+        {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : panelTab === 'logs' && canViewLogs ? (
+          <CrmResidenciasLogsModule />
+        ) : panelTab === 'permisos' ? (
           <CrmResidenciasPermisosModule />
         ) : panelTab === 'incidencias' ? (
           <CrmResidenciasPanelModule mode="incidencias" residentes={residenteOptions} canCreate={panelPermission('incidencias').create} canEdit={panelPermission('incidencias').edit} canDelete={panelPermission('incidencias').delete} />

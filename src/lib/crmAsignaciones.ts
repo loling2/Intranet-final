@@ -33,8 +33,7 @@ export function actualizarAsignados(
 
 async function fetchEmpleadosActivos(): Promise<ListaItem[]> {
   const [empRes, puestosRes] = await Promise.all([
-    supabase.from('empleados').select('user_id, nombre, apellidos, puesto_tag_id')
-      .eq('activo', true).not('user_id', 'is', null).order('nombre'),
+    supabase.rpc('get_crm_empleados_asignables'),
     supabase.from('puesto_tags').select('id, nombre'),
   ]);
   if (empRes.error) throw empRes.error;

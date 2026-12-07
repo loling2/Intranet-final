@@ -79,6 +79,8 @@ const RESIDENT_MANAGER_ROLES = [
   'supervisor_gerontalia', 'prevencion_gerontalia',
 ];
 
+const RESIDENTS_PER_PAGE_CRM = 15;
+
 const MONTH_NAMES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const DAY_NAMES = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
 
@@ -122,6 +124,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [deletePin, setDeletePin] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleteSaving, setDeleteSaving] = useState(false);
+  const [residentPage, setResidentPage] = useState(1);
 
   // Calendario
   const [calendarDate, setCalendarDate] = useState(new Date());
@@ -421,6 +424,10 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
     const q = searchQuery.trim().replace(/^@+/, '').toLowerCase();
     return u.nombre.toLowerCase().includes(q) || (u.apellidos ?? '').toLowerCase().includes(q) || (u.email ?? '').toLowerCase().includes(q) || (u.acronimo ?? '').toLowerCase().includes(q);
   });
+  const totalResidentPages = Math.max(1, Math.ceil(filteredUsuarios.length / RESIDENTS_PER_PAGE_CRM));
+  const currentResidentPage = Math.min(residentPage, totalResidentPages);
+  const pageUsuarios = filteredUsuarios.slice((currentResidentPage - 1) * RESIDENTS_PER_PAGE_CRM, currentResidentPage * RESIDENTS_PER_PAGE_CRM);
+  useEffect(() => { setResidentPage(1); }, [searchQuery, filterCentro, residentStatus]);
 
   // Usuario seleccionado display
   const selectedUserLabel = selectedUsuario ? `${selectedUsuario.nombre} ${selectedUsuario.apellidos ?? ''}` : '';
@@ -580,7 +587,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {filteredUsuarios.map((u) => (
+                    {pageUsuarios.map((u) => (
                       <div key={u.id} className="rounded-xl p-5 transition-all hover:shadow-md cursor-pointer" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}
                         onClick={() => { setSelectedUsuario(u); setFichaInitialTab('info'); }}>
                         <div className="flex items-start justify-between gap-3 mb-3">
@@ -621,6 +628,14 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                         )}
                         {u.observaciones && <p className="text-xs mb-3 line-clamp-2" style={{ color: '#94A3B8' }}>{u.observaciones}</p>}
                       </div>
+                    ))}
+                  </div>
+                )}
+                {filteredUsuarios.length > RESIDENTS_PER_PAGE_CRM && (
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {Array.from({ length: totalResidentPages }, (_, index) => index + 1).map((pageNumber) => (
+                      <button key={pageNumber} type="button" onClick={() => setResidentPage(pageNumber)} className="w-9 h-9 rounded-lg text-xs font-semibold cursor-pointer transition-all"
+                        style={{ backgroundColor: pageNumber === currentResidentPage ? '#0369A1' : '#FFFFFF', color: pageNumber === currentResidentPage ? '#FFFFFF' : '#475569', border: '1px solid ' + (pageNumber === currentResidentPage ? '#0369A1' : '#E2E8F0') }}>{pageNumber}</button>
                     ))}
                   </div>
                 )}

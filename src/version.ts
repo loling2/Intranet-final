@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.18';
+export const APP_VERSION = 'v1.0.19';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,15 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.19',
+    date: '2026-12-07',
+    changes: [
+      'CRM-Residencias ampliado con las pestañas del CRM: Actas, Tratamientos, Estadísticas, Ayuda y nueva pestaña Calendario y notas',
+      'Listado de residentes paginado de 15 en 15 con botones numerados en CRM y CRM-Residencias',
+      'Documentos de CRM-Residencias organizados en carpetas por puesto de trabajo más carpeta General: cada profesional solo ve la suya y la General, y se crean automáticamente al dar de alta un residente',
     ],
   },
   {

@@ -27,6 +27,12 @@ import { jsPDF } from 'jspdf';
 import CrmResidenciasSeguimientoModule, { type SeguimientoResidenteOption } from './CrmResidenciasSeguimientoModule';
 import CrmResidenciasPanelModule from './CrmResidenciasPanelModule';
 import CrmResidenciasPermisosModule from './CrmResidenciasPermisosModule';
+import CrmResidenciasActasModule from './CrmResidenciasActasModule';
+import CrmResidenciasCalendarioModule from './CrmResidenciasCalendarioModule';
+import CrmResidenciasDocumentosModule from './CrmResidenciasDocumentosModule';
+import CrmResidenciasEstadisticasModule from './CrmResidenciasEstadisticasModule';
+import CrmResidenciasTratamientosModule from './CrmResidenciasTratamientosModule';
+import HelpPanel from './HelpPanel';
 
 interface CrmResidenciasPestana {
   id: string;
@@ -99,13 +105,15 @@ const SECTION_LABELS: Record<string, string> = {
 
 const SECTION_ORDER = ['general', 'medico', 'enfermeria', 'profesionales', 'interdisciplinar'] as const;
 type CrmSection = typeof SECTION_ORDER[number];
-type ResidenciasPanelTab = 'residentes' | 'incidencias' | 'actividades' | 'permisos';
+type ResidenciasPanelTab = 'residentes' | 'incidencias' | 'actividades' | 'actas' | 'tratamientos' | 'estadisticas' | 'calendario' | 'ayuda' | 'permisos';
 type ResidenciasAction = 'view' | 'create' | 'edit' | 'delete';
 type ResidenciasPermission = Record<ResidenciasAction, boolean>;
 
 const PERMISSION_ACTIONS: Record<ResidenciasAction, string> = { view: 'ver', create: 'crear', edit: 'editar', delete: 'borrar' };
 const PERMISOS_MANAGER_ROLES = ['admin', 'rrhh', 'supervisor', 'coordinador'];
 const EMPTY_PANEL_PERMISSION: ResidenciasPermission = { view: false, create: false, edit: false, delete: false };
+const PANEL_TAB_PERMISSION_CLAVES = ['incidencias', 'actividades', 'actas', 'tratamientos'];
+const RESIDENTS_PER_PAGE = 15;
 
 const text = (key: string, label: string, required = false, placeholder?: string): FieldDef => ({ key, label, required, placeholder });
 const select = (key: string, label: string, options: SelectOption[]): FieldDef => ({ key, label, type: 'select', options });
@@ -529,6 +537,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const [notaTexto, setNotaTexto] = useState('');
   const [notaSaving, setNotaSaving] = useState(false);
   const [notaError, setNotaError] = useState('');
+  const [residentPage, setResidentPage] = useState(1);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -584,6 +593,14 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     return residentes.filter((resident) => resident.activo && (!value || `${resident.nombre} ${resident.apellidos} ${resident.dni ?? ''} ${resident.codigo ?? ''}`.toLowerCase().includes(value)));
   }, [residentes, search]);
 
+  const totalResidentPages = Math.max(1, Math.ceil(filteredResidents.length / RESIDENTS_PER_PAGE));
+  const currentPage = Math.min(residentPage, totalResidentPages);
+  const pageResidents = useMemo(
+    () => filteredResidents.slice((currentPage - 1) * RESIDENTS_PER_PAGE, currentPage * RESIDENTS_PER_PAGE),
+    [filteredResidents, currentPage],
+  );
+  useEffect(() => { setResidentPage(1); }, [search]);
+
   const activePestana = pestanas.find((tab) => tab.clave === activeTab) ?? null;
   const centerName = (id: string | null) => centros.find((center) => center.id === id)?.nombre ?? 'Sin centro';
 
@@ -592,7 +609,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   useEffect(() => {
     if (!canManagePermisos || panelPermisosLoaded.current) return;
     panelPermisosLoaded.current = true;
-    const claves = ['incidencias', 'actividades'];
+    const claves = PANEL_TAB_PERMISSION_CLAVES;
     Promise.all(claves.map(async (pestana) => ({
       clave: pestana,
       permisos: await Promise.all((['view', 'create', 'edit', 'delete'] as ResidenciasAction[]).map(async (action) => ({
@@ -780,6 +797,11 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
               ['residentes', 'Residentes'],
               ['incidencias', 'Incidencias'],
               ['actividades', 'Actividades'],
+              ['actas', 'Actas'],
+              ['tratamientos', 'Tratamientos'],
+              ['estadisticas', 'Estadísticas'],
+              ['calendario', 'Calendario y notas'],
+              ['ayuda', 'Ayuda'],
               ...(canManagePermisos ? [['permisos', 'Permisos'] as const] : []),
             ] as [ResidenciasPanelTab, string][]).map(([clave, label]) => (
               <button
@@ -836,19 +858,37 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           <CrmResidenciasPanelModule mode="incidencias" residentes={residenteOptions} canCreate={panelPermission('incidencias').create} canEdit={panelPermission('incidencias').edit} canDelete={panelPermission('incidencias').delete} />
         ) : panelTab === 'actividades' ? (
           <CrmResidenciasPanelModule mode="actividades" residentes={residenteOptions} canCreate={panelPermission('actividades').create} canEdit={panelPermission('actividades').edit} canDelete={panelPermission('actividades').delete} />
+        ) : panelTab === 'actas' ? (
+          <CrmResidenciasActasModule canCreate={panelPermission('actas').create} canEdit={panelPermission('actas').edit} canDelete={panelPermission('actas').delete} />
+        ) : panelTab === 'tratamientos' ? (
+          <CrmResidenciasTratamientosModule residentes={residenteOptions} canCreate={panelPermission('tratamientos').create} canEdit={panelPermission('tratamientos').edit} />
+        ) : panelTab === 'estadisticas' ? (
+          <CrmResidenciasEstadisticasModule residentes={residenteOptions} />
+        ) : panelTab === 'calendario' ? (
+          <CrmResidenciasCalendarioModule residentes={residenteOptions} canEdit={moduleCanEdit} />
+        ) : panelTab === 'ayuda' ? (
+          <HelpPanel currentProfileName="CRM-Residencias" accentColor="#047857" />
         ) : !selectedResident && activeTab === 'seguimiento_diario' ? (
           <CrmResidenciasSeguimientoModule residentes={residentes} canEdit={moduleCanEdit} />
         ) : !selectedResident ? (
           <div className="space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{activeTab === 'residentes' ? 'Residentes' : activePestana?.nombre}</h2><p className="text-sm" style={{ color: '#64748B' }}>{activeTab === 'residentes' ? 'Selecciona un residente para abrir su expediente completo.' : 'Selecciona un residente para introducir información en esta pestaña.'}</p></div>{moduleCanEdit && <button onClick={() => openResidentForm()} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><Plus size={14} />Nuevo residente</button>}</div>
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Search size={16} style={{ color: '#64748B' }} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre, DNI o código..." className="flex-1 bg-transparent outline-none text-sm" style={{ color: '#0F172A' }} /></div>
-            {filteredResidents.length === 0 ? <div className="rounded-xl p-10 text-center" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Users size={30} className="mx-auto mb-3" style={{ color: '#CBD5E1' }} /><p className="text-sm" style={{ color: '#475569' }}>No hay residentes registrados.</p></div> : <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{filteredResidents.map((resident) => <div key={resident.id} onClick={() => setSelectedResident(resident)} className="rounded-xl p-5 cursor-pointer transition-all hover:shadow-md" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={21} style={{ color: '#047857' }} /></div><div className="min-w-0"><p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>{resident.nombre} {resident.apellidos}</p><p className="text-xs" style={{ color: '#047857' }}>{resident.codigo || 'Sin código'}</p></div></div><ChevronLeft size={16} className="rotate-180" style={{ color: '#CBD5E1' }} /></div><div className="mt-4 flex flex-wrap gap-2"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F0FDF4', color: '#166534' }}>{centerName(resident.centro_id)}</span>{resident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {resident.habitacion}</span>}</div></div>)}</div>}
+            {filteredResidents.length === 0 ? <div className="rounded-xl p-10 text-center" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Users size={30} className="mx-auto mb-3" style={{ color: '#CBD5E1' }} /><p className="text-sm" style={{ color: '#475569' }}>No hay residentes registrados.</p></div> : <>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{pageResidents.map((resident) => <div key={resident.id} onClick={() => setSelectedResident(resident)} className="rounded-xl p-5 cursor-pointer transition-all hover:shadow-md" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={21} style={{ color: '#047857' }} /></div><div className="min-w-0"><p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>{resident.nombre} {resident.apellidos}</p><p className="text-xs" style={{ color: '#047857' }}>{resident.codigo || 'Sin código'}</p></div></div><ChevronLeft size={16} className="rotate-180" style={{ color: '#CBD5E1' }} /></div><div className="mt-4 flex flex-wrap gap-2"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F0FDF4', color: '#166534' }}>{centerName(resident.centro_id)}</span>{resident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {resident.habitacion}</span>}</div></div>)}</div>
+            {totalResidentPages > 1 && <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+              {Array.from({ length: totalResidentPages }, (_, index) => index + 1).map((pageNumber) => (
+                <button key={pageNumber} type="button" onClick={() => setResidentPage(pageNumber)} className="w-9 h-9 rounded-lg text-xs font-semibold cursor-pointer transition-all" style={{ backgroundColor: pageNumber === currentPage ? '#047857' : '#FFFFFF', color: pageNumber === currentPage ? '#FFFFFF' : '#475569', border: '1px solid ' + (pageNumber === currentPage ? '#047857' : '#E2E8F0') }}>{pageNumber}</button>
+              ))}
+            </div>}
+          </>
+          }
           </div>
         ) : (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={() => setSelectedResident(null)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #E2E8F0' }}><ChevronLeft size={14} />Volver a residentes</button><div className="flex items-center gap-2">{moduleCanEdit && <button onClick={() => { setDerivacionError(''); setShowDerivacion(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold cursor-pointer shadow-sm" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}><Ambulance size={15} />Derivación</button>}{moduleCanEdit && <button onClick={() => openResidentForm(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0369A1', border: '1px solid #BFDBFE' }}><Pencil size={14} />Editar ficha</button>}{moduleCanEdit && <button onClick={() => deleteResident(selectedResident)} className="p-2 rounded-lg cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Eliminar expediente"><Trash2 size={15} /></button>}</div></div>
             <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex flex-wrap items-center gap-4"><div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={26} style={{ color: '#047857' }} /></div><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{selectedResident.nombre} {selectedResident.apellidos}</h2><div className="flex flex-wrap gap-2 mt-1"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>{centerName(selectedResident.centro_id)}</span>{selectedResident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {selectedResident.habitacion}</span>}{selectedResident.dni && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>DNI {selectedResident.dni}</span>}</div></div></div></div>
-            {activeTab === 'residentes' ? <ResidentSummary resident={selectedResident} centerName={centerName(selectedResident.centro_id)} /> : activeTab === 'seguimiento_diario' ? <CrmResidenciasSeguimientoModule residentes={residentes} residentId={selectedResident.id} canEdit={moduleCanEdit} /> : activePestana ? <RecordModule residentId={selectedResident.id} tab={activePestana} canEdit={moduleCanEdit} /> : null}
+            {activeTab === 'residentes' ? <ResidentSummary resident={selectedResident} centerName={centerName(selectedResident.centro_id)} /> : activeTab === 'seguimiento_diario' ? <CrmResidenciasSeguimientoModule residentes={residentes} residentId={selectedResident.id} canEdit={moduleCanEdit} /> : activeTab === 'documentos' ? <CrmResidenciasDocumentosModule residenteId={selectedResident.id} canEdit={moduleCanEdit} /> : activePestana ? <RecordModule residentId={selectedResident.id} tab={activePestana} canEdit={moduleCanEdit} /> : null}
           </div>
         )}
       </main>

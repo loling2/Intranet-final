@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.17';
+export const APP_VERSION = 'v1.0.18';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
   {
@@ -98,6 +98,15 @@ export const VERSION_HISTORY: { version: string; date: string; changes: string[]
     changes: [
       'Los diplomas muestran la sociedad principal del trabajador',
       'Logo de la sociedad incorporado al certificado PDF',
+    ],
+  },
+  {
+    version: 'v1.0.18',
+    date: '2026-12-07',
+    changes: [
+      'CRM-Residencias con panel principal de pestañas: Residentes, Incidencias, Actividades y Permisos',
+      'Botón Añadir nota con buscador rápido de residentes',
+      'Gestión de permisos por perfil profesional: decide quién ve y qué puede hacer en cada pestaña (solo supervisores, coordinadores, admin y RRHH)',
     ],
   },
   {

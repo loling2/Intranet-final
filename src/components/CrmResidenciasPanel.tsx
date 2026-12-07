@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Ambulance,
@@ -13,6 +13,7 @@ import {
   Plus,
   Save,
   Search,
+  StickyNote,
   Trash2,
   User,
   Users,
@@ -23,7 +24,9 @@ import ProfileSwitcher, { type ProfileOption } from './ProfileSwitcher';
 import ChangePasswordModal from './ChangePasswordModal';
 import SocietySwitcher from '../SocietySwitcher';
 import { jsPDF } from 'jspdf';
-import CrmResidenciasSeguimientoModule from './CrmResidenciasSeguimientoModule';
+import CrmResidenciasSeguimientoModule, { type SeguimientoResidenteOption } from './CrmResidenciasSeguimientoModule';
+import CrmResidenciasPanelModule from './CrmResidenciasPanelModule';
+import CrmResidenciasPermisosModule from './CrmResidenciasPermisosModule';
 
 interface CrmResidenciasPestana {
   id: string;
@@ -96,6 +99,13 @@ const SECTION_LABELS: Record<string, string> = {
 
 const SECTION_ORDER = ['general', 'medico', 'enfermeria', 'profesionales', 'interdisciplinar'] as const;
 type CrmSection = typeof SECTION_ORDER[number];
+type ResidenciasPanelTab = 'residentes' | 'incidencias' | 'actividades' | 'permisos';
+type ResidenciasAction = 'view' | 'create' | 'edit' | 'delete';
+type ResidenciasPermission = Record<ResidenciasAction, boolean>;
+
+const PERMISSION_ACTIONS: Record<ResidenciasAction, string> = { view: 'ver', create: 'crear', edit: 'editar', delete: 'borrar' };
+const PERMISOS_MANAGER_ROLES = ['admin', 'rrhh', 'supervisor', 'coordinador'];
+const EMPTY_PANEL_PERMISSION: ResidenciasPermission = { view: false, create: false, edit: false, delete: false };
 
 const text = (key: string, label: string, required = false, placeholder?: string): FieldDef => ({ key, label, required, placeholder });
 const select = (key: string, label: string, options: SelectOption[]): FieldDef => ({ key, label, type: 'select', options });
@@ -509,6 +519,16 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const [showDerivacion, setShowDerivacion] = useState(false);
   const [derivacionLoading, setDerivacionLoading] = useState(false);
   const [derivacionError, setDerivacionError] = useState('');
+  const [userRoles, setUserRoles] = useState<string[]>([]);
+  const [panelTab, setPanelTab] = useState<ResidenciasPanelTab>('residentes');
+  const [panelPermisos, setPanelPermisos] = useState<Record<string, ResidenciasPermission>>({});
+  const [showNotaPicker, setShowNotaPicker] = useState(false);
+  const [showNotaModal, setShowNotaModal] = useState(false);
+  const [notaResident, setNotaResident] = useState<Residente | null>(null);
+  const [notaSearch, setNotaSearch] = useState('');
+  const [notaTexto, setNotaTexto] = useState('');
+  const [notaSaving, setNotaSaving] = useState(false);
+  const [notaError, setNotaError] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -530,7 +550,8 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
       if (!session?.user?.id) return;
       supabase.from('user_profiles').select('role, roles').eq('id', session.user.id).maybeSingle().then(({ data }) => {
         const profile = data as { role?: string; roles?: string[] } | null;
-        const roles = [profile?.role, ...(profile?.roles ?? [])];
+        const roles = [profile?.role, ...(profile?.roles ?? [])].filter((role): role is string => Boolean(role));
+        setUserRoles(roles);
         setModuleCanEdit(roles.some((role) => role === 'crm_residencias' || role === 'admin' || role === 'rrhh'));
       });
     });
@@ -565,6 +586,64 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
 
   const activePestana = pestanas.find((tab) => tab.clave === activeTab) ?? null;
   const centerName = (id: string | null) => centros.find((center) => center.id === id)?.nombre ?? 'Sin centro';
+
+  const canManagePermisos = userRoles.some((role) => PERMISOS_MANAGER_ROLES.includes(role));
+  const panelPermisosLoaded = useRef(false);
+  useEffect(() => {
+    if (!canManagePermisos || panelPermisosLoaded.current) return;
+    panelPermisosLoaded.current = true;
+    const claves = ['incidencias', 'actividades'];
+    Promise.all(claves.map(async (pestana) => ({
+      clave: pestana,
+      permisos: await Promise.all((['view', 'create', 'edit', 'delete'] as ResidenciasAction[]).map(async (action) => ({
+        action,
+        allowed: await supabase.rpc('crm_residencias_tiene_permiso', { p_pestana: pestana, p_accion: PERMISSION_ACTIONS[action] }).then(({ data }) => Boolean(data)),
+      }))),
+    }))).then((results) => {
+      setPanelPermisos(results.reduce<Record<string, ResidenciasPermission>>((accumulator, { clave, permisos }) => {
+        accumulator[clave] = permisos.reduce<ResidenciasPermission>((accumulatorActions, { action, allowed }) => ({ ...accumulatorActions, [action]: allowed }), { ...EMPTY_PANEL_PERMISSION });
+        return accumulator;
+      }, {}));
+    }).catch((cause) => console.error('CRM-Residencias panel permissions load failed', cause));
+  }, [canManagePermisos]);
+
+  const panelPermission = (clave: string): ResidenciasPermission => {
+    if (canManagePermisos || moduleCanEdit) return { view: true, create: true, edit: true, delete: true };
+    return panelPermisos[clave] ?? EMPTY_PANEL_PERMISSION;
+  };
+
+  const residenteOptions: SeguimientoResidenteOption[] = useMemo(
+    () => residentes.filter((resident) => resident.activo).map(({ id, nombre, apellidos, codigo }) => ({ id, nombre, apellidos, codigo })),
+    [residentes],
+  );
+
+  const openNotaForResident = (resident: Residente) => {
+    setNotaResident(resident);
+    setNotaTexto('');
+    setNotaError('');
+    setShowNotaPicker(false);
+    setShowNotaModal(true);
+  };
+
+  const saveNota = async () => {
+    if (!notaResident || !notaTexto.trim()) { setNotaError('Escribe el contenido de la nota.'); return; }
+    setNotaSaving(true);
+    setNotaError('');
+    const { error: notaErrorData } = await supabase.from('crm_residencias_observaciones').insert({
+      residente_id: notaResident.id,
+      seccion: 'general',
+      fecha: new Date().toISOString(),
+      texto: notaTexto.trim(),
+      autor_area: email,
+    });
+    if (notaErrorData) {
+      console.error('CRM-Residencias nota save failed', notaErrorData);
+      setNotaError('No se pudo guardar la nota. Revisa tus permisos e inténtalo de nuevo.');
+    } else {
+      setShowNotaModal(false);
+    }
+    setNotaSaving(false);
+  };
 
   const residentFields: FieldDef[] = [
     text('nombre', 'Nombre', true),
@@ -690,13 +769,31 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
             <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: 'rgba(255,255,255,0.15)' }}><Building2 size={18} className="text-white" /></div>
             <div><h1 className="text-white font-bold text-sm sm:text-lg">CRM-Residencias</h1><p className="text-white/60 text-xs hidden sm:block">Expediente residencial completo</p></div>
           </div>
-          <div className="flex items-center gap-2"><SocietySwitcher textColor="#D1FAE5" bgColor="rgba(255,255,255,0.08)" borderColor="rgba(255,255,255,0.12)" /><div className="hidden lg:block text-right"><p className="text-white text-xs">{email}</p><p className="text-white/60 text-xs">CRM-Residencias</p></div><button onClick={onLogout} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer" style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF' }}><LogOut size={13} /><span className="hidden sm:inline">Cerrar sesión</span></button><button onClick={() => setShowChangePassword(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer" style={{ backgroundColor: 'rgba(255,255,255,0.08)', color: '#D1FAE5' }}><KeyRound size={13} /><span className="hidden lg:inline">Cambiar contraseña</span></button></div>
+          <div className="flex items-center gap-2">{panelTab === 'residentes' && !selectedResident && <button onClick={() => { setNotaSearch(''); setNotaError(''); setShowNotaPicker(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer" style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF' }}><StickyNote size={13} /><span className="hidden sm:inline">Añadir nota</span></button>}<SocietySwitcher textColor="#D1FAE5" bgColor="rgba(255,255,255,0.08)" borderColor="rgba(255,255,255,0.12)" /><div className="hidden lg:block text-right"><p className="text-white text-xs">{email}</p><p className="text-white/60 text-xs">CRM-Residencias</p></div><button onClick={onLogout} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer" style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF' }}><LogOut size={13} /><span className="hidden sm:inline">Cerrar sesión</span></button><button onClick={() => setShowChangePassword(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer" style={{ backgroundColor: 'rgba(255,255,255,0.08)', color: '#D1FAE5' }}><KeyRound size={13} /><span className="hidden lg:inline">Cambiar contraseña</span></button></div>
         </div>
       </header>
 
       <main className="max-w-screen-2xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <div className="space-y-3 mb-6">
-          <nav className="flex gap-1 overflow-x-auto rounded-xl p-1" aria-label="Áreas del expediente" style={{ backgroundColor: '#FFFFFF', border: '1px solid #D1FAE5' }}>
+          <nav className="flex gap-1 overflow-x-auto rounded-xl p-1" aria-label="Secciones de CRM-Residencias" style={{ backgroundColor: '#FFFFFF', border: '1px solid #D1FAE5' }}>
+            {([
+              ['residentes', 'Residentes'],
+              ['incidencias', 'Incidencias'],
+              ['actividades', 'Actividades'],
+              ...(canManagePermisos ? [['permisos', 'Permisos'] as const] : []),
+            ] as [ResidenciasPanelTab, string][]).map(([clave, label]) => (
+              <button
+                key={clave}
+                type="button"
+                onClick={() => { setPanelTab(clave); if (clave !== 'residentes') return; setSelectedResident(null); const firstTab = groupedTabs.find(([section]) => section === 'general')?.[1].find((tab) => tab.clave === 'residentes'); if (firstTab) setActiveTab(firstTab.clave); setActiveSection('general'); }}
+                className="flex-shrink-0 rounded-lg px-4 py-2.5 text-xs font-semibold transition-all"
+                style={{ backgroundColor: panelTab === clave ? '#047857' : 'transparent', color: panelTab === clave ? '#FFFFFF' : '#475569', cursor: 'pointer' }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          {panelTab === 'residentes' && <nav className="flex gap-1 overflow-x-auto rounded-xl p-1" aria-label="Áreas del expediente" style={{ backgroundColor: '#FFFFFF', border: '1px solid #D1FAE5' }}>
             {SECTION_ORDER.map((section) => {
               const hasTabs = groupedTabs.some(([sectionKey]) => sectionKey === section);
               const isActive = activeSection === section;
@@ -717,8 +814,8 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
                 </button>
               );
             })}
-          </nav>
-          <div className="flex flex-wrap gap-1 rounded-xl p-1.5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+          </nav>}
+          {panelTab === 'residentes' && <div className="flex flex-wrap gap-1 rounded-xl p-1.5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
             {activeSectionTabs.map((tab) => (
               <button
                 key={tab.clave}
@@ -730,10 +827,16 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
                 {tab.nombre}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
 
-        {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : !selectedResident && activeTab === 'seguimiento_diario' ? (
+        {loading ? <LoadingState /> : loadError ? <div className="rounded-xl p-8 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><p className="text-sm" style={{ color: '#B91C1C' }}>{loadError}</p></div> : panelTab === 'permisos' ? (
+          <CrmResidenciasPermisosModule />
+        ) : panelTab === 'incidencias' ? (
+          <CrmResidenciasPanelModule mode="incidencias" residentes={residenteOptions} canCreate={panelPermission('incidencias').create} canEdit={panelPermission('incidencias').edit} canDelete={panelPermission('incidencias').delete} />
+        ) : panelTab === 'actividades' ? (
+          <CrmResidenciasPanelModule mode="actividades" residentes={residenteOptions} canCreate={panelPermission('actividades').create} canEdit={panelPermission('actividades').edit} canDelete={panelPermission('actividades').delete} />
+        ) : !selectedResident && activeTab === 'seguimiento_diario' ? (
           <CrmResidenciasSeguimientoModule residentes={residentes} canEdit={moduleCanEdit} />
         ) : !selectedResident ? (
           <div className="space-y-5">
@@ -750,10 +853,22 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
         )}
       </main>
 
+      {showNotaPicker && <NotaResidentPicker residentes={residentes} search={notaSearch} setSearch={setNotaSearch} centerName={centerName} onSelect={openNotaForResident} onClose={() => setShowNotaPicker(false)} />}
+      {showNotaModal && notaResident && <NotaModal residentName={`${notaResident.nombre} ${notaResident.apellidos}`} texto={notaTexto} setTexto={setNotaTexto} saving={notaSaving} error={notaError} onClose={() => setShowNotaModal(false)} onSave={saveNota} />}
       {showResidentForm && <ResidentForm fields={residentFields} form={residentForm} setForm={setResidentForm} centros={centros} onClose={() => setShowResidentForm(false)} onSave={saveResident} saving={residentSaving} error={residentError} editing={Boolean(editingResident)} />}
       {showDerivacion && <DerivacionModal onClose={() => { if (!derivacionLoading) setShowDerivacion(false); }} onConfirm={handleCreateDerivacion} loading={derivacionLoading} error={derivacionError} />}
     </div>
   );
+}
+
+function NotaResidentPicker({ residentes, search, setSearch, centerName, onSelect, onClose }: { residentes: Residente[]; search: string; setSearch: (value: string) => void; centerName: (id: string | null) => string; onSelect: (resident: Residente) => void; onClose: () => void }) {
+  const query = search.trim().toLowerCase();
+  const results = residentes.filter((resident) => resident.activo && (!query || `${resident.nombre} ${resident.apellidos} ${resident.dni ?? ''} ${resident.codigo ?? ''}`.toLowerCase().includes(query)));
+  return <div className="fixed inset-0 z-[115] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }}><div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}><div className="flex items-center justify-between mb-4"><div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Añadir nota</h3><p className="text-xs mt-0.5" style={{ color: '#64748B' }}>Selecciona el residente de la nota.</p></div><button onClick={onClose} className="p-2 rounded-lg cursor-pointer hover:bg-slate-100"><X size={16} style={{ color: '#64748B' }} /></button></div><div className="flex items-center gap-2 px-3 py-2 rounded-xl mb-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}><Search size={15} style={{ color: '#94A3B8' }} /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre, DNI o código..." className="flex-1 bg-transparent outline-none text-sm" style={{ color: '#0F172A' }} /></div><div className="max-h-80 overflow-y-auto space-y-1">{results.length === 0 ? <p className="text-sm text-center py-6" style={{ color: '#94A3B8' }}>No hay residentes que coincidan.</p> : results.map((resident) => <button key={resident.id} type="button" onClick={() => onSelect(resident)} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left cursor-pointer hover:bg-emerald-50"><span className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#ECFDF5' }}><User size={17} style={{ color: '#047857' }} /></span><span className="min-w-0"><span className="block text-sm font-medium truncate" style={{ color: '#0F172A' }}>{resident.nombre} {resident.apellidos}</span><span className="block text-[11px]" style={{ color: '#64748B' }}>{centerName(resident.centro_id)}</span></span></button>)}</div></div></div>;
+}
+
+function NotaModal({ residentName, texto, setTexto, saving, error, onClose, onSave }: { residentName: string; texto: string; setTexto: (value: string) => void; saving: boolean; error: string; onClose: () => void; onSave: () => void }) {
+  return <div className="fixed inset-0 z-[115] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }}><div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}><div className="flex items-center justify-between mb-4"><div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Añadir nota</h3><p className="text-xs mt-0.5" style={{ color: '#64748B' }}>{residentName}</p></div><button onClick={onClose} className="p-2 rounded-lg cursor-pointer hover:bg-slate-100"><X size={16} style={{ color: '#64748B' }} /></button></div><textarea autoFocus rows={5} value={texto} onChange={(event) => setTexto(event.target.value)} placeholder="Escribe la nota sobre el residente..." className="w-full rounded-lg px-3 py-2 text-sm outline-none resize-y" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} />{error && <p className="text-xs mt-3" style={{ color: '#DC2626' }}>{error}</p>}<div className="flex justify-end gap-2 mt-5"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={onSave} disabled={saving || !texto.trim()} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><StickyNote size={14} />{saving ? 'Guardando...' : 'Guardar nota'}</button></div></div></div>;
 }
 
 function ResidentSummary({ resident, centerName }: { resident: Residente; centerName: string }) {

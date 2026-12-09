@@ -1248,17 +1248,28 @@ function IncidenciasSection() {
 
       // Load responsables (supervisor, rrhh, prevencion) with their assigned centros.
       // Match either the primary role or any role in roles[] (multi-role support).
-      const staffRoles = ['supervisor', 'rrhh', 'prevencion', 'supervisor_gerontalia', 'rrhh_gerontalia', 'prevencion_gerontalia'];
+      const staffRoles = ['supervisor', 'rrhh', 'prevencion', 'coordinador', 'supervisor_gerontalia', 'rrhh_gerontalia', 'prevencion_gerontalia', 'coordinador_gerontalia'];
       const { data: supData } = await supabase
         .from('user_profiles').select('id, nombre, email, role, roles')
         .or(`role.in.(${staffRoles.join(',')}),roles.ov.{${staffRoles.join(',')}}`)
         .eq('activo', true).order('nombre');
-      const { data: supCentros } = await supabase
-        .from('supervisor_centros').select('supervisor_id, centros(nombre)');
+      const [{ data: supCentros }, { data: coordinatorLinks }] = await Promise.all([
+        supabase.from('supervisor_centros').select('supervisor_id, centros(nombre)'),
+        supabase.from('coordinador_supervisores').select('coordinador_id, supervisor_id'),
+      ]);
       const centrosMap = new Map<string, string[]>();
       for (const sc of ((supCentros ?? []) as unknown as { supervisor_id: string; centros: { nombre: string } | null }[])) {
         if (!centrosMap.has(sc.supervisor_id)) centrosMap.set(sc.supervisor_id, []);
-        if (sc.centros?.nombre) centrosMap.get(sc.supervisor_id)!.push(sc.centros.nombre);
+        if (sc.centros?.nombre && !centrosMap.get(sc.supervisor_id)!.includes(sc.centros.nombre)) {
+          centrosMap.get(sc.supervisor_id)!.push(sc.centros.nombre);
+        }
+      }
+      for (const link of (coordinatorLinks ?? []) as { coordinador_id: string; supervisor_id: string }[]) {
+        const coordinatorCenters = centrosMap.get(link.coordinador_id) ?? [];
+        for (const center of centrosMap.get(link.supervisor_id) ?? []) {
+          if (!coordinatorCenters.includes(center)) coordinatorCenters.push(center);
+        }
+        if (coordinatorCenters.length > 0) centrosMap.set(link.coordinador_id, coordinatorCenters);
       }
 
       // Load custom report emails for each supervisor
@@ -1436,7 +1447,7 @@ function IncidenciasSection() {
   return (
     <>
       <p className="text-sm mb-5" style={{ color: '#64748B' }}>
-        El sistema revisa automáticamente los fichajes del día y envía un correo con las incidencias detectadas (menos de 6h o más de 8h trabajadas). El envío se realiza todas las noches a las 22:00.
+        El sistema revisa automáticamente los fichajes del día anterior y envía a cada responsable las incidencias de sus centros. El envío se realiza todas las noches a las {String(hour).padStart(2, '0')}:00.
       </p>
 
       <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>

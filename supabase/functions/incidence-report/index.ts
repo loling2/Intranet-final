@@ -99,8 +99,22 @@ function buildCenterPdf(
     for (let index = 0; index < row.text.length; index += maxChars) chunks.push({ ...row, text: row.text.slice(index, index + maxChars) });
     return chunks;
   });
-  const pageRows = 40;
-  const pages = Array.from({ length: Math.max(1, Math.ceil(wrappedRows.length / pageRows)) }, (_, index) => wrappedRows.slice(index * pageRows, (index + 1) * pageRows));
+  const contentHeight = 520;
+  const pages: (typeof rows)[] = [];
+  let currentPage: typeof rows = [];
+  let currentHeight = 0;
+  for (const row of wrappedRows) {
+    const rowHeight = row.section ? 30 : row.bold ? 17 : 15;
+    if (currentPage.length > 0 && currentHeight + rowHeight > contentHeight) {
+      pages.push(currentPage);
+      currentPage = [];
+      currentHeight = 0;
+    }
+    currentPage.push(row);
+    currentHeight += rowHeight;
+  }
+  if (currentPage.length > 0) pages.push(currentPage);
+  if (pages.length === 0) pages.push([]);
   const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${pages.map((_, index) => `${5 + index * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`,
@@ -607,25 +621,26 @@ Deno.serve(async (req: Request) => {
     // For each supervisor with assigned employees/centros, build a filtered
     // report with only their employees' fichajes and send it to their email.
     // In test mode, only send to the specified supervisor.
-    let supervisors: { id: string; email: string; nombre: string }[] | null;
+    type ReportRecipient = { id: string; email: string; nombre: string; role?: string; roles?: string[] | null };
+    let supervisors: ReportRecipient[] | null;
     if (testSupervisorId) {
       const { data: singleSup } = await supabase
-        .from("user_profiles").select("id, email, nombre")
+        .from("user_profiles").select("id, email, nombre, role, roles")
         .eq("id", testSupervisorId).maybeSingle();
-      supervisors = singleSup ? [singleSup] : [];
+      supervisors = singleSup ? [singleSup as ReportRecipient] : [];
     } else {
-      const staffRoles = ["supervisor", "rrhh", "prevencion", "supervisor_gerontalia", "rrhh_gerontalia", "prevencion_gerontalia"];
+      const staffRoles = ["supervisor", "rrhh", "prevencion", "coordinador", "supervisor_gerontalia", "rrhh_gerontalia", "prevencion_gerontalia", "coordinador_gerontalia"];
       const { data } = await supabase
         .from("user_profiles").select("id, email, nombre, role, roles")
         .or(`role.in.(${staffRoles.join(",")}),roles.ov.{${staffRoles.join(",")}}`)
         .eq("activo", true);
-      supervisors = data;
+      supervisors = (data ?? []) as ReportRecipient[];
     }
 
     const supervisorResults: { email: string; ok: boolean; error?: string }[] = [];
 
     let supIndex = 0;
-    for (const sup of (supervisors ?? []) as { id: string; email: string; nombre: string }[]) {
+    for (const sup of supervisors ?? []) {
       try {
         supIndex++;
 
@@ -644,12 +659,25 @@ Deno.serve(async (req: Request) => {
           if (selectedCuenta) supCuenta = selectedCuenta;
         }
 
-        // Get this supervisor's employee IDs
-        const { data: supEmpData } = await supabase
-          .rpc("get_supervisor_empleados", { p_supervisor_id: sup.id });
-        const supEmpIds = ((supEmpData ?? []) as { empleado_id: string }[]).map((r) => r.empleado_id);
+        // Get employees from the recipient's direct scope and, for coordinators, their assigned supervisors.
+        const scopedSupervisorIds = new Set<string>([sup.id]);
+        const recipientRoles = new Set([sup.role, ...(sup.roles ?? [])]);
+        if (recipientRoles.has("coordinador") || recipientRoles.has("coordinador_gerontalia")) {
+          const { data: assignedSupervisors } = await supabase
+            .from("coordinador_supervisores").select("supervisor_id").eq("coordinador_id", sup.id);
+          for (const assignment of (assignedSupervisors ?? []) as { supervisor_id: string }[]) {
+            scopedSupervisorIds.add(assignment.supervisor_id);
+          }
+        }
+        const supEmpIds = new Set<string>();
+        for (const scopedSupervisorId of scopedSupervisorIds) {
+          const { data: supEmpData } = await supabase
+            .rpc("get_supervisor_empleados", { p_supervisor_id: scopedSupervisorId });
+          for (const row of (supEmpData ?? []) as { empleado_id: string }[]) supEmpIds.add(row.empleado_id);
+        }
+        const supEmployeeIds = [...supEmpIds];
 
-        if (supEmpIds.length === 0) continue; // skip supervisors with no employees
+        if (supEmployeeIds.length === 0) continue; // skip responsible users with no employees
 
         // Fetch fichajes for this supervisor's employees only
         const { data: supFichajes, error: supFichErr } = await supabase

@@ -78,9 +78,12 @@ export async function cargarCentrosPorTrabajador(): Promise<AsignacionesData> {
 }
 
 export async function alternarCentroTrabajador(userId: string, centroId: string, activo: boolean): Promise<boolean> {
-  const { error } = activo
-    ? await supabase.from('crm_usuario_centros').delete().eq('user_id', userId).eq('centro_id', centroId)
-    : await supabase.from('crm_usuario_centros').insert({ user_id: userId, centro_id: centroId });
+  // `activo` es el estado ANTES del cambio: true -> quitar, false -> poner.
+  const { error } = await supabase.rpc('crm_admin_set_centro_usuario', {
+    p_user_id: userId,
+    p_centro_id: centroId,
+    p_activo: !activo,
+  });
   return !error;
 }
 

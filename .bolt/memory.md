@@ -9,7 +9,8 @@
 - **Derivación a urgencias**: botón rojo en la ficha; registra la derivación y descarga automáticamente un **PDF imprimible** para el hospital. Flujo en dos modales: motivo (precargado, editable) → **PIN** (válido cualquier PIN activo de la intranet). Trazabilidad: titular del PIN, fecha y hora.
 - **Seguimiento diario**: registros permanentes (turno, contenido, intervenciones, autor), pestaña global + dentro de la ficha; visualización en calendario mensual.
 - **Logs**: pestaña en CRM-Residencias que registra altas, modificaciones, cambios de estado y eliminaciones de expedientes; visible solo para administración y RRHH (v1.0.20).
-- **Restricción por centros**: cada supervisor y coordinador solo ve los empleados de sus centros asignados, aplicada en servidor (no solo UI), incluso ante consultas directas.
+- **Restricción por centros**: cada supervisor y coordinador solo ve los empleados de sus centros asignados, aplicada en servidor (no solo UI).
+- **Acceso al CRM por centro automático**: el centro del empleado es su permiso CRM; alta/cambio de centro en ficha RRHH genera/actualiza el permiso solo (antes manual: 45 de 542 empleados con permiso; rellenado a 323).
 
 ## Brand personality & voice
 
@@ -26,6 +27,7 @@
 - Calendario mensual para seguimientos (clic en día → vista del día con registros globales y por residente).
 - Registros como tarjetas con editar/eliminar; avisos visibles si algo falla (sin fallos silenciosos).
 - Perfil CRM-Residencias con color verde; botón de Derivación rojo y prominente, flujo modal en dos pasos (motivo → PIN).
+- Permisos → sección Empleados: interruptores por centro por empleado; el centro "propio" del empleado no se puede quitar desde ahí (se cambia editando su ficha); se pueden añadir centros adicionales.
 
 ## Decisions, constraints & rationale
 
@@ -33,6 +35,8 @@
 - CRM-Residencias como módulo paralelo: tablas nuevas, 50 pestañas internas, 20 perfiles profesionales, ~260 permisos.
 - **Gestor de permisos** en pestaña Permisos (visible a supervisor, coordinador, admin, rrhh): Ver/Crear/Editar/Borrar por perfil y pestaña; restricción también en servidor. Incidencias y Actividades se adaptan a permisos del perfil.
 - **v1.0.20**: pestaña **Logs** (auditoría de expedientes, admin/rrhh) y filtro por centros para supervisores/coordinadores mediante consulta protegida en servidor; existe pantalla de asignaciones de centros ya localizada.
+- **Sincronización centro → permiso CRM (último trabajo)**: migración en BD que da de alta los centros que faltaban y mantiene el permiso actualizado al cambiar/dar de alta el centro de un empleado en RRHH; cubre a **todos los empleados**, no solo gestores (la sincronización previa solo cubría supervisores/coordinadores/admin).
+- **Cambio de centros con función segura en servidor** (solo admin y RRHH); se reemplazó la escritura directa desde la pantalla. El panel pasa el estado actual y la función lo invierte (lógica de alternado verificada como correcta). La gestión manual queda disponible en Permisos → Empleados solo para admin/rrhh, con protección del centro propio del empleado.
 - Derivaciones: tabla nueva con RLS; validación del PIN en servidor (guarda nombre del titular); PDF generado en cliente con nombre normalizado. Cambio de PIN requirió reemplazar la función remota (PostgreSQL no permite cambiar columnas devueltas sin DROP).
 - Seguimiento diario: tabla nueva con autoría, RLS por permisos del módulo.
 - Migraciones aplicadas directamente en la BD remota (no siempre hay archivos locales de migración).
@@ -42,6 +46,7 @@
 
 ## Open questions & assumptions
 
+- Pendiente que el usuario pruebe en pantalla: Permisos → Empleados como admin, y que un empleado de un centro vea sus residentes.
 - Pendiente validación visual del usuario de: navegación del panel, derivación real (PIN + PDF), seguimiento diario con calendario, panel con pestañas + notas + gestor de permisos, y la pestaña Logs.
 - Pendiente probar permisos con usuarios de cada perfil, y **la restricción de centros con un supervisor y un coordinador de centros distintos** para confirmar el alcance.
 - Pendiente confirmar que el registro de derivaciones cubre estadísticas/auditoría.

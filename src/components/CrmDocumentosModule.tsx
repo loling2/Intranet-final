@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../supabaseClient';
 import {
-  FolderOpen, Folder, FileText, Upload, Download, Trash2, Plus, X,
+  FolderOpen, Folder, FileText, Upload, Download, Trash2, X,
   ChevronRight, Loader2, AlertCircle, Lock, Globe, Eye,
   FolderPlus, Home, Users, UserPlus,
 } from 'lucide-react';

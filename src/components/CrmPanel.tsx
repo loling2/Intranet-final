@@ -37,6 +37,7 @@ interface UsuarioServicio {
   telefono: string | null;
   observaciones: string | null;
   acronimo: string | null;
+  identificacion: string | null;
   activo: boolean;
   borrado_at: string | null;
   centros?: { id: string; nombre: string }[];
@@ -148,6 +149,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [formTelefono, setFormTelefono] = useState('');
   const [formObservaciones, setFormObservaciones] = useState('');
   const [formAcronimo, setFormAcronimo] = useState('');
+  const [formIdentificacion, setFormIdentificacion] = useState('');
   const [formCentros, setFormCentros] = useState<string[]>([]);
   const [formSaving, setFormSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -193,9 +195,9 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
 
     const userIds = usuariosData.map((u) => u.id);
     const { data: residentExtras } = userIds.length > 0
-      ? await supabase.from('usuarios_servicios').select('id, acronimo, borrado_at').in('id', userIds)
-      : { data: [] as { id: string; acronimo: string | null; borrado_at: string | null }[] };
-    const extras = Object.fromEntries(((residentExtras ?? []) as { id: string; acronimo: string | null; borrado_at: string | null }[]).map((u) => [u.id, u]));
+      ? await supabase.from('usuarios_servicios').select('id, acronimo, identificacion, borrado_at').in('id', userIds)
+      : { data: [] as { id: string; acronimo: string | null; identificacion: string | null; borrado_at: string | null }[] };
+    const extras = Object.fromEntries(((residentExtras ?? []) as { id: string; acronimo: string | null; identificacion: string | null; borrado_at: string | null }[]).map((u) => [u.id, u]));
     let centrosMap: Record<string, { id: string; nombre: string }[]> = {};
     if (userIds.length > 0) {
       const { data: asignaciones } = await supabase
@@ -214,7 +216,8 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
       id: u.id, nombre: u.nombre,
       apellidos: u.apellidos, email: u.email,
       telefono: u.telefono, observaciones: u.observaciones,
-      acronimo: extras[u.id]?.acronimo ?? '', activo: u.activo, borrado_at: extras[u.id]?.borrado_at ?? null, centros: centrosMap[u.id] ?? [],
+      acronimo: extras[u.id]?.acronimo ?? '', identificacion: extras[u.id]?.identificacion ?? null,
+      activo: u.activo, borrado_at: extras[u.id]?.borrado_at ?? null, centros: centrosMap[u.id] ?? [],
     }));
     setUsuarios(usuariosWithCentros);
     setUsuariosLoading(false);
@@ -240,35 +243,29 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   // === Usuario form ===
   const openNewUsuario = () => {
     setEditingId(null); setFormNombre(''); setFormApellidos(''); setFormEmail('');
-    setFormTelefono(''); setFormObservaciones(''); setFormAcronimo(''); setFormCentros([]); setFormError('');
+    setFormTelefono(''); setFormObservaciones(''); setFormAcronimo(''); setFormIdentificacion(''); setFormCentros([]); setFormError('');
     setShowUsuarioForm(true);
   };
   const openEditUsuario = (u: UsuarioServicio) => {
     setEditingId(u.id); setFormNombre(u.nombre); setFormApellidos(u.apellidos ?? '');
     setFormEmail(u.email ?? ''); setFormTelefono(u.telefono ?? '');
     setFormObservaciones(u.observaciones ?? ''); setFormAcronimo(u.acronimo ?? '');
-    setFormCentros(u.centros?.map((c) => c.id) ?? []); setFormError('');
+    setFormIdentificacion(u.identificacion ?? ''); setFormCentros(u.centros?.map((c) => c.id) ?? []); setFormError('');
     setShowUsuarioForm(true);
   };
   const handleSaveUsuario = async () => {
     if (!formNombre.trim()) { setFormError('El nombre es obligatorio'); return; }
+    if (!formIdentificacion.trim()) { setFormError('La identificación es obligatoria'); return; }
     if (!editingId && formCentros.length === 0) { setFormError('Selecciona al menos un centro'); return; }
     setFormSaving(true); setFormError('');
     try {
       if (editingId) {
         const { error } = await supabase.from('usuarios_servicios').update({
           nombre: formNombre.trim(), apellidos: formApellidos.trim(), email: formEmail.trim(),
-          telefono: formTelefono.trim(), observaciones: formObservaciones.trim(), acronimo: formAcronimo.trim(), updated_at: new Date().toISOString(),
+          telefono: formTelefono.trim(), observaciones: formObservaciones.trim(), acronimo: formAcronimo.trim(),
+          identificacion: formIdentificacion.trim() || null, updated_at: new Date().toISOString(),
         }).eq('id', editingId);
         if (error) throw error;
-        const { error: deleteCentrosError } = await supabase.from('usuarios_servicios_centros').delete().eq('usuario_servicio_id', editingId);
-        if (deleteCentrosError) throw deleteCentrosError;
-        if (formCentros.length > 0) {
-          const { error: insertCentrosError } = await supabase.from('usuarios_servicios_centros').insert(
-            formCentros.map((c) => ({ usuario_servicio_id: editingId, centro_id: c })),
-          );
-          if (insertCentrosError) throw insertCentrosError;
-        }
       } else {
         const { error } = await supabase.rpc('create_crm_residente', {
           p_nombre: formNombre.trim(),
@@ -278,13 +275,15 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
           p_observaciones: formObservaciones.trim(),
           p_acronimo: formAcronimo.trim(),
           p_centro_ids: formCentros,
+          p_identificacion: formIdentificacion.trim(),
         });
         if (error) throw error;
       }
       setShowUsuarioForm(false); await loadUsuarios();
     } catch (error) {
       console.error('CRM resident save failed', error);
-      setFormError('No se pudo guardar. Inténtalo de nuevo.');
+      const code = (error as { code?: string } | null)?.code;
+      setFormError(code === '23505' ? 'Ya existe un residente con esa identificación.' : 'No se pudo guardar. Inténtalo de nuevo.');
     }
     finally { setFormSaving(false); }
   };
@@ -618,6 +617,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                           </div>
                         </div>
                         <div className="space-y-1.5 mb-3">
+                          {u.identificacion && <div className="flex items-center gap-2 text-xs" style={{ color: '#64748B' }}><FileText size={12} /><span>{u.identificacion}</span></div>}
                           {u.email && <div className="flex items-center gap-2 text-xs" style={{ color: '#64748B' }}><Mail size={12} /><span className="truncate">{u.email}</span></div>}
                           {u.telefono && <div className="flex items-center gap-2 text-xs" style={{ color: '#64748B' }}><Phone size={12} /><span>{u.telefono}</span></div>}
                         </div>
@@ -695,18 +695,21 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                       <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Nombre *</label><input type="text" value={formNombre} onChange={(e) => setFormNombre(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} /></div>
                       <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Apellidos</label><input type="text" value={formApellidos} onChange={(e) => setFormApellidos(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} /></div>
                     </div>
+                    <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>DNI / NIE / pasaporte *</label><input type="text" value={formIdentificacion} onChange={(e) => setFormIdentificacion(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} /></div>
                     <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Email</label><input type="email" value={formEmail} onChange={(e) => setFormEmail(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} /></div>
                     <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Teléfono</label><input type="text" value={formTelefono} onChange={(e) => setFormTelefono(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} /></div>
                     <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Acrónimo</label><input type="text" value={formAcronimo} onChange={(e) => setFormAcronimo(e.target.value)} maxLength={30} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} placeholder="Identificador corto" /></div>
-                    <div><label className="block text-xs font-medium mb-2" style={{ color: '#475569' }}>Centros asignados</label>
+                    {!editingId && <div><label className="block text-xs font-medium mb-2" style={{ color: '#475569' }}>Centro asignado</label>
                       <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto">
                         {centros.map((c) => { const sel = formCentros.includes(c.id); return (
-                          <button key={c.id} onClick={() => setFormCentros((prev) => sel ? prev.filter((id) => id !== c.id) : [...prev, c.id])}
+                          <button key={c.id} type="button" onClick={() => setFormCentros((prev) => sel ? prev.filter((id) => id !== c.id) : [...prev, c.id])}
                             className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all"
                             style={{ backgroundColor: sel ? '#0369A1' : '#F1F5F9', color: sel ? '#FFFFFF' : '#475569', border: `1px solid ${sel ? '#0369A1' : '#E2E8F0'}` }}>{c.nombre}</button>
                         ); })}
                       </div>
-                    </div>
+                      <p className="text-xs mt-2" style={{ color: '#64748B' }}>Después podrás añadir más centros desde Permisos.</p>
+                    </div>}
+                    {editingId && <p className="text-xs" style={{ color: '#64748B' }}>Los centros asignados no se modifican al editar el residente. Se gestionan desde Permisos.</p>}
                     <div><label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Observaciones</label><textarea value={formObservaciones} onChange={(e) => setFormObservaciones(e.target.value)} rows={2} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} /></div>
                     {formError && <p className="text-xs" style={{ color: '#DC2626' }}>{formError}</p>}
                     <div className="flex gap-2">

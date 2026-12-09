@@ -35,7 +35,8 @@ Deno.serve(async (req: Request) => {
       service: "s3",
     });
 
-    const objectUrl = `${endpoint}/${bucket}/${key}`;
+    const encodedKey = key.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+    const objectUrl = `${endpoint}/${bucket}/${encodedKey}`;
     const signed = await aws.sign(new Request(objectUrl, { method: "GET" }));
     const upstream = await fetch(signed);
 

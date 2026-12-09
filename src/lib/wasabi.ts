@@ -356,7 +356,7 @@ export async function listCrmFolderFiles(prefix: string): Promise<RrhhFile[]> {
   const { objects } = await listViaEdgeFunction(prefix);
   return objects
     .filter(obj => obj.key && obj.key !== prefix && !obj.key.endsWith('.keep'))
-    .map(obj => ({ key: obj.key, name: obj.key.replace(prefix, ''), size: obj.size, lastModified: obj.lastModified }));
+    .map(obj => ({ key: obj.key, name: obj.key.replace(prefix, '').replace(/^\d+-/, ''), size: obj.size, lastModified: obj.lastModified }));
 }
 
 export async function uploadCrmFile(file: File, key: string): Promise<string> {

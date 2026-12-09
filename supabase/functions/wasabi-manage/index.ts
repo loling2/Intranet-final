@@ -29,7 +29,21 @@ function xmlEscape(s: string): string {
 }
 
 function xmlUnescape(s: string): string {
-  return s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function xmlTagValue(block: string, tag: string): string {
+  const match = block.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return match ? xmlUnescape(match[1]) : "";
+}
+
+function encodeObjectKey(key: string): string {
+  return key.split("/").map((segment) => encodeURIComponent(segment)).join("/");
 }
 
 interface S3Object { key: string; size: number; lastModified: string; }
@@ -39,15 +53,20 @@ function parseListXml(xml: string): { objects: S3Object[]; prefixes: S3Prefix[];
   const objects: S3Object[] = [];
   const prefixes: S3Prefix[] = [];
 
-  const objRegex = /<Contents>\s*<Key>([^<]+)<\/Key>\s*<LastModified>([^<]+)<\/LastModified>\s*<Size>([^<]+)<\/Size>/g;
+  const objRegex = /<Contents>([\s\S]*?)<\/Contents>/g;
   let m;
   while ((m = objRegex.exec(xml)) !== null) {
-    objects.push({ key: xmlUnescape(m[1]), size: parseInt(m[3], 10), lastModified: m[2] });
+    const block = m[1];
+    const key = xmlTagValue(block, "Key");
+    const lastModified = xmlTagValue(block, "LastModified");
+    const size = Number.parseInt(xmlTagValue(block, "Size"), 10);
+    if (key && lastModified && Number.isFinite(size)) objects.push({ key, size, lastModified });
   }
 
-  const preRegex = /<CommonPrefixes>\s*<Prefix>([^<]+)<\/Prefix>/g;
+  const preRegex = /<CommonPrefixes>([\s\S]*?)<\/CommonPrefixes>/g;
   while ((m = preRegex.exec(xml)) !== null) {
-    prefixes.push({ prefix: xmlUnescape(m[1]) });
+    const prefix = xmlTagValue(m[1], "Prefix");
+    if (prefix) prefixes.push({ prefix });
   }
 
   const truncMatch = xml.match(/<IsTruncated>(true|false)<\/IsTruncated>/);
@@ -133,7 +152,7 @@ Deno.serve(async (req: Request) => {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const objectUrl = `${endpoint}/${bucket}/${key}`;
+      const objectUrl = `${endpoint}/${bucket}/${encodeObjectKey(key)}`;
       const signed = await aws.sign(new Request(objectUrl, { method: "DELETE" }));
       const upstream = await fetch(signed);
       if (!upstream.ok) {
@@ -155,10 +174,10 @@ Deno.serve(async (req: Request) => {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const objectUrl = `${endpoint}/${bucket}/${dstKey}`;
+      const objectUrl = `${endpoint}/${bucket}/${encodeObjectKey(dstKey)}`;
       const signed = await aws.sign(new Request(objectUrl, {
         method: "PUT",
-        headers: { "x-amz-copy-source": `${bucket}/${srcKey}` },
+        headers: { "x-amz-copy-source": `${bucket}/${encodeObjectKey(srcKey)}` },
       }));
       const upstream = await fetch(signed);
       if (!upstream.ok) {

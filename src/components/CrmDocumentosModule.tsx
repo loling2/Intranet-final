@@ -58,11 +58,13 @@ export default function CrmDocumentosModule({ usuarioServicioId, usuarioNombre, 
   const [carpetaSeleccionada, setCarpetaSeleccionada] = useState<Carpeta | null>(null);
   const [files, setFiles] = useState<RrhhFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
+  const [filesError, setFilesError] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewName, setPreviewName] = useState('');
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [uploadQueue, setUploadQueue] = useState<File[]>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [showCreateCarpeta, setShowCreateCarpeta] = useState(false);
@@ -126,12 +128,15 @@ export default function CrmDocumentosModule({ usuarioServicioId, usuarioNombre, 
   }, [isAdmin, view, loadAsignaciones]);
 
   useEffect(() => {
-    if (!carpetaSeleccionada) { setFiles([]); return; }
+    if (!carpetaSeleccionada) { setFiles([]); setFilesError(''); return; }
+    let active = true;
     setLoadingFiles(true);
+    setFilesError('');
     listCrmFolderFiles(carpetaSeleccionada.wasabi_prefix)
-      .then(fls => setFiles(fls))
-      .catch(() => setFiles([]))
-      .finally(() => setLoadingFiles(false));
+      .then(fls => { if (active) setFiles(fls); })
+      .catch(() => { if (active) { setFiles([]); setFilesError('No se pudieron cargar los archivos de esta carpeta.'); } })
+      .finally(() => { if (active) setLoadingFiles(false); });
+    return () => { active = false; };
   }, [carpetaSeleccionada]);
 
   // ── Handlers ────────────────────────────────────────────────────────────────
@@ -193,29 +198,40 @@ export default function CrmDocumentosModule({ usuarioServicioId, usuarioNombre, 
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
+  function handleFileDrop(e: React.DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDraggingFiles(false);
+    if (!uploading && e.dataTransfer.files.length > 0) addFilesToQueue(e.dataTransfer.files);
+  }
+
   async function handleUpload() {
     if (!uploadQueue.length || !carpetaSeleccionada) return;
     setUploading(true); setUploadError('');
     const prefix = carpetaSeleccionada.wasabi_prefix;
-    await ensureCrmFolder(prefix);
     const failed: File[] = [];
-    for (const file of uploadQueue) {
-      try {
-        const key = `${prefix}${file.name}`;
-        await uploadCrmFile(file, key);
-      } catch { failed.push(file); }
-    }
-    if (failed.length) {
-      setUploadQueue(failed);
-      setUploadError(`${failed.length} archivo(s) no se pudieron subir.`);
-    } else {
-      setShowUpload(false);
-      setUploadQueue([]);
-    }
-    setUploading(false);
-    if (carpetaSeleccionada) {
-      const fls = await listCrmFolderFiles(carpetaSeleccionada.wasabi_prefix);
+    try {
+      await ensureCrmFolder(prefix);
+      for (const file of uploadQueue) {
+        try {
+          const safeName = file.name.replace(/[\\\\/\\u0000-\\u001f]/g, '_');
+          const key = `${prefix}${Date.now()}-${safeName}`;
+          await uploadCrmFile(file, key);
+        } catch { failed.push(file); }
+      }
+      if (failed.length) {
+        setUploadQueue(failed);
+        setUploadError(`${failed.length} archivo(s) no se pudieron subir.`);
+      } else {
+        setShowUpload(false);
+        setUploadQueue([]);
+      }
+      const fls = await listCrmFolderFiles(prefix);
       setFiles(fls);
+      setFilesError('');
+    } catch {
+      setUploadError('No se pudieron subir los archivos.');
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -401,6 +417,11 @@ export default function CrmDocumentosModule({ usuarioServicioId, usuarioNombre, 
               <Loader2 size={20} className="mx-auto mb-2 animate-spin" style={{ color: '#0369A1' }} />
               <p className="text-xs" style={{ color: '#64748B' }}>Cargando archivos...</p>
             </div>
+          ) : filesError ? (
+            <div className="flex flex-col items-center justify-center py-12 gap-3">
+              <AlertCircle size={28} style={{ color: '#DC2626' }} />
+              <p className="text-sm" style={{ color: '#B91C1C' }}>{filesError}</p>
+            </div>
           ) : files.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-3">
               <FolderOpen size={28} style={{ color: '#CBD5E1' }} />
@@ -564,13 +585,18 @@ export default function CrmDocumentosModule({ usuarioServicioId, usuarioNombre, 
               <button onClick={() => { setShowUpload(false); setUploadQueue([]); }} className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-slate-100" style={{ color: '#94A3B8' }}><X size={14} /></button>
             </div>
             <div className="space-y-4">
-              <div onClick={() => !uploading && fileInputRef.current?.click()}
+              <div
+                onClick={() => !uploading && fileInputRef.current?.click()}
+                onDragEnter={(event) => { event.preventDefault(); if (!uploading) setDraggingFiles(true); }}
+                onDragOver={(event) => { event.preventDefault(); if (!uploading) setDraggingFiles(true); }}
+                onDragLeave={(event) => { event.preventDefault(); if (event.currentTarget === event.target) setDraggingFiles(false); }}
+                onDrop={handleFileDrop}
                 className="flex flex-col items-center justify-center gap-3 rounded-xl cursor-pointer transition-all select-none"
-                style={{ border: '2px dashed #CBD5E1', backgroundColor: '#F8FAFC', padding: '28px 16px', minHeight: 130 }}>
-                <Upload size={28} style={{ color: '#94A3B8' }} />
+                style={{ border: `2px dashed ${draggingFiles ? '#0369A1' : '#CBD5E1'}`, backgroundColor: draggingFiles ? '#EFF6FF' : '#F8FAFC', padding: '28px 16px', minHeight: 130 }}>
+                <Upload size={28} style={{ color: draggingFiles ? '#0369A1' : '#94A3B8' }} />
                 <div className="text-center">
-                  <p className="text-sm font-medium" style={{ color: '#475569' }}>Arrastra archivos o haz clic para seleccionar</p>
-                  <p className="text-xs mt-1" style={{ color: '#94A3B8' }}>Múltiples archivos permitidos</p>
+                  <p className="text-sm font-medium" style={{ color: '#475569' }}>{draggingFiles ? 'Suelta los archivos aquí' : 'Arrastra archivos o haz clic para seleccionar'}</p>
+                  <p className="text-xs mt-1" style={{ color: '#94A3B8' }}>Puedes seleccionar o arrastrar varios archivos</p>
                 </div>
                 <input ref={fileInputRef} type="file" multiple onChange={handleFileInput} disabled={uploading} className="hidden" />
               </div>

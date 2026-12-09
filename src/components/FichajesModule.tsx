@@ -861,16 +861,18 @@ function ClockPanel({ profile, onChanged }: ClockPanelProps) {
         .maybeSingle();
 
       const [ubicacion] = await Promise.all([getGeolocation()]);
-      // For entrada, require GPS location before attempting to register
-      if (tipo === 'entrada' && !ubicacion) {
-        setError('No se pudo obtener tu ubicación GPS. Sin ubicación no se puede registrar la entrada.');
+      // Mobile fichajes must always include the GPS position
+      if (!ubicacion) {
+        setError(`No se pudo obtener tu ubicación GPS. Sin ubicación no se puede registrar la ${tipo === 'entrada' ? 'entrada' : 'salida'}.`);
         setLoading(false);
         return;
       }
 
       const { data: rpcData, error: rpcErr } = await supabase.rpc('web_register_fichaje', {
         p_tipo_evento: tipo,
-        p_ubicacion: ubicacion,
+        p_latitud: ubicacion.lat,
+        p_longitud: ubicacion.lon,
+        p_ubicacion: ubicacion.text,
         p_dispositivo: getDeviceInfo(),
         p_user_agent: navigator.userAgent,
         p_device_key: getOrCreateDeviceKey(),
@@ -886,7 +888,7 @@ function ClockPanel({ profile, onChanged }: ClockPanelProps) {
         if (msg === 'DEVICE_NOT_AUTHORIZED') {
           throw new Error('Dispositivo no autorizado. Contacta con RRHH para registrar este dispositivo.');
         } else if (msg === 'LOCATION_REQUIRED') {
-          throw new Error('No se pudo obtener tu ubicación GPS. Sin ubicación no se puede registrar la entrada.');
+          throw new Error(`No se pudo obtener tu ubicación GPS. Sin ubicación no se puede registrar la ${tipo === 'entrada' ? 'entrada' : 'salida'}.`);
         } else if (msg === 'PIN_INCORRECTO') {
           throw new Error('PIN incorrecto.');
         } else {
@@ -1043,12 +1045,19 @@ function UbicacionCell({ value }: { value: string | null }) {
 type ViewMode = 'resumen' | 'eventos';
 type PeriodFilter = 'hoy' | 'semana' | 'mes' | 'personalizado';
 
-const getGeolocation = (): Promise<string | null> =>
+const getGeolocation = (): Promise<{ lat: number; lon: number; text: string } | null> =>
   new Promise((resolve) => {
     if (!navigator.geolocation) { resolve(null); return; }
     const timer = setTimeout(() => resolve(null), 15000);
     navigator.geolocation.getCurrentPosition(
-      (pos) => { clearTimeout(timer); resolve(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`); },
+      (pos) => {
+        clearTimeout(timer);
+        resolve({
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+          text: `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`,
+        });
+      },
       () => { clearTimeout(timer); resolve(null); },
       { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true }
     );

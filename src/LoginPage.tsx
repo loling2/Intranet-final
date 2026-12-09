@@ -343,11 +343,11 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
         : tipo === 'salida' ? 'salida'
         : 'permiso';
 
-      // For entrada, use cached GPS if available, otherwise request fresh
+      // Every mobile fichaje must include a fresh GPS position when needed
       let geo = cachedGeoRef.current;
       if (!geo) geo = await getGeolocation();
-      if (tipo === 'entrada' && !geo) {
-        setError('No se pudo obtener tu ubicación GPS. Activa la ubicación e inténtalo de nuevo. Sin ubicación no se puede registrar la entrada.');
+      if (!geo) {
+        setError(`No se pudo obtener tu ubicación GPS. Activa la ubicación e inténtalo de nuevo. Sin ubicación no se puede registrar la ${tipo === 'entrada' ? 'entrada' : 'salida'}.`);
         setLoading(false);
         return;
       }
@@ -373,7 +373,7 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
         if (msg === 'DEVICE_NOT_AUTHORIZED') {
           throw new Error('Dispositivo no autorizado. Contacta con RRHH para registrar este dispositivo.');
         } else if (msg === 'LOCATION_REQUIRED') {
-          throw new Error('No se pudo obtener tu ubicación GPS. Sin ubicación no se puede registrar la entrada.');
+          throw new Error(`No se pudo obtener tu ubicación GPS. Sin ubicación no se puede registrar la ${tipo === 'entrada' ? 'entrada' : 'salida'}.`);
         } else if (msg === 'PIN_INCORRECTO') {
           throw new Error('PIN incorrecto. Introduce tu PIN de nuevo.');
         } else {

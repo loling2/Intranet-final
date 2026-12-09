@@ -84,7 +84,7 @@ export default function CrmAsignacionesTabs() {
         <CrmAsignacionPanel
           key="empleado"
           titulo="Empleados"
-          descripcion="Asigna los centros donde trabaja cada empleado. Verá los residentes de esos centros y todas las pestañas."
+          descripcion="Asigna a cada empleado los centros del CRM. Al crear el usuario se le asigna su centro; si cambia de centro en RRHH, el CRM no se modifica: aquí podéis añadir o quitar centros (un empleado puede tener varios y verá los residentes de todos)."
           tituloIzquierda="Empleados"
           tituloDerecha="Centros"
           textoVacioIzquierda="No hay empleados que coincidan"

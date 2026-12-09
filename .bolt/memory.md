@@ -10,7 +10,7 @@
 - **Seguimiento diario**: registros permanentes (turno, contenido, intervenciones, autor), pestaña global + dentro de la ficha; visualización en calendario mensual.
 - **Logs**: pestaña en CRM-Residencias que registra altas, modificaciones, cambios de estado y eliminaciones de expedientes; visible solo para administración y RRHH (v1.0.20).
 - **Restricción por centros**: cada supervisor y coordinador solo ve los empleados de sus centros asignados, aplicada en servidor (no solo UI).
-- **Acceso al CRM por centro automático**: el centro del empleado es su permiso CRM; alta/cambio de centro en ficha RRHH genera/actualiza el permiso solo (antes manual: 45 de 542 empleados con permiso; rellenado a 323).
+- **Acceso al CRM por centro**: al crear un usuario se le activa el CRM con su centro. **Lógica corregida (última):** si el empleado cambia de centro en RRHH, el CRM **no** se toca automáticamente; los gestores (supervisor, coordinador, admin, RRHH) asignan/retiran centros manualmente desde Permisos → Empleados. Un empleado puede tener **varios centros** y verá los residentes de todos.
 
 ## Brand personality & voice
 
@@ -27,16 +27,15 @@
 - Calendario mensual para seguimientos (clic en día → vista del día con registros globales y por residente).
 - Registros como tarjetas con editar/eliminar; avisos visibles si algo falla (sin fallos silenciosos).
 - Perfil CRM-Residencias con color verde; botón de Derivación rojo y prominente, flujo modal en dos pasos (motivo → PIN).
-- Permisos → sección Empleados: interruptores por centro por empleado; el centro "propio" del empleado no se puede quitar desde ahí (se cambia editando su ficha); se pueden añadir centros adicionales.
+- Permisos → Empleados: interruptores por centro por empleado; texto de pantalla actualizado para reflejar la asignación manual por gestores y multicentro.
 
 ## Decisions, constraints & rationale
 
 - Backend: Supabase con RLS en todas las tablas (4 políticas por tabla, verificada).
 - CRM-Residencias como módulo paralelo: tablas nuevas, 50 pestañas internas, 20 perfiles profesionales, ~260 permisos.
-- **Gestor de permisos** en pestaña Permisos (visible a supervisor, coordinador, admin, rrhh): Ver/Crear/Editar/Borrar por perfil y pestaña; restricción también en servidor. Incidencias y Actividades se adaptan a permisos del perfil.
-- **v1.0.20**: pestaña **Logs** (auditoría de expedientes, admin/rrhh) y filtro por centros para supervisores/coordinadores mediante consulta protegida en servidor; existe pantalla de asignaciones de centros ya localizada.
-- **Sincronización centro → permiso CRM (último trabajo)**: migración en BD que da de alta los centros que faltaban y mantiene el permiso actualizado al cambiar/dar de alta el centro de un empleado en RRHH; cubre a **todos los empleados**, no solo gestores (la sincronización previa solo cubría supervisores/coordinadores/admin).
-- **Cambio de centros con función segura en servidor** (solo admin y RRHH); se reemplazó la escritura directa desde la pantalla. El panel pasa el estado actual y la función lo invierte (lógica de alternado verificada como correcta). La gestión manual queda disponible en Permisos → Empleados solo para admin/rrhh, con protección del centro propio del empleado.
+- **Gestor de permisos** en pestaña Permisos (supervisor, coordinador, admin, rrhh): Ver/Crear/Editar/Borrar por perfil y pestaña; restricción también en servidor. Incidencias y Actividades se adaptan a permisos del perfil.
+- **v1.0.20**: pestaña **Logs** (auditoría, admin/rrhh) y filtro por centros para supervisores/coordinadores mediante consulta protegida en servidor.
+- **Sincronización centro → permiso CRM (corregida)**: el trigger automático solo aplica **al crear el usuario** (alta del CRM con su centro inicial). Cambios posteriores de centro en RRHH no modifican el CRM; la asignación de centros adicionales/cambios es manual por gestores desde Permisos → Empleados. La función de asignación en servidor está abierta a supervisor, coordinador, admin y RRHH, sin restricción de "centro propio" en el flujo de gestores.
 - Derivaciones: tabla nueva con RLS; validación del PIN en servidor (guarda nombre del titular); PDF generado en cliente con nombre normalizado. Cambio de PIN requirió reemplazar la función remota (PostgreSQL no permite cambiar columnas devueltas sin DROP).
 - Seguimiento diario: tabla nueva con autoría, RLS por permisos del módulo.
 - Migraciones aplicadas directamente en la BD remota (no siempre hay archivos locales de migración).
@@ -46,13 +45,13 @@
 
 ## Open questions & assumptions
 
-- Pendiente que el usuario pruebe en pantalla: Permisos → Empleados como admin, y que un empleado de un centro vea sus residentes.
-- Pendiente validación visual del usuario de: navegación del panel, derivación real (PIN + PDF), seguimiento diario con calendario, panel con pestañas + notas + gestor de permisos, y la pestaña Logs.
-- Pendiente probar permisos con usuarios de cada perfil, y **la restricción de centros con un supervisor y un coordinador de centros distintos** para confirmar el alcance.
+- Pendiente que el usuario pruebe: cambiar el centro de un empleado en RRHH y verificar que el CRM no se modifica, y añadir/quitar centros desde Permisos (multicentro).
+- Pendiente validar visualmente: navegación del panel, derivación real (PIN + PDF), seguimiento diario con calendario, y pestaña Logs.
+- Pendiente probar permisos con usuarios de cada perfil, y la restricción de centros con un supervisor y un coordinador de centros distintos.
 - Pendiente confirmar que el registro de derivaciones cubre estadísticas/auditoría.
 - Falta confirmar que las horas de fichaje se ven bien para todos tras la corrección.
 - Faltan por asignar los permisos por rol profesional a las áreas — incluida Seguimiento diario.
-- Asumido que la relación supervisor/coordinador → empleados de fichajes está en una tabla/campo concreto (nombre sin confirmar); la asignación de centros usa una pantalla existente ya localizada.
+- Asumido que la relación supervisor/coordinador → empleados de fichajes está en una tabla/campo concreto (nombre sin confirmar).
 - Sin documentar si `rrhh_gerontalia` difiere funcionalmente de `rrhh` más allá del alcance de sociedades.
 - Pendiente definir si se requieren tests automatizados para las policies de RLS.
 - Pendiente confirmar si el PDF de derivación cubre todo lo que el hospital requiere.

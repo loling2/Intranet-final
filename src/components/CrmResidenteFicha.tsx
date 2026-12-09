@@ -3,7 +3,7 @@ import { CRM_FICHA_PESTANAS } from '../lib/crmPestanas';
 import { supabase } from '../supabaseClient';
 import {
   User, Mail, Phone, Building2, Calendar, FolderOpen, FileText,
-  Heart, Pill, Users, CreditCard, Plus, X, Trash2, Save, MapPin,
+  Heart, Pill, Users, CreditCard, Plus, X, Trash2, Save, MapPin, KeyRound,
   Contact, Stethoscope, Activity, ClipboardList, Phone as PhoneIcon, Ambulance, FileSignature,
   Upload, Download, Loader2, AlertCircle, ToggleLeft, ToggleRight,
 } from 'lucide-react';
@@ -123,6 +123,8 @@ interface ResidenteExtra {
   codigo_postal: string;
   pais: string;
   fecha_nacimiento: string | null;
+  fecha_alta: string | null;
+  fecha_baja: string | null;
   estado_civil: string;
   acronimo: string;
   foto_url: string | null;
@@ -144,6 +146,11 @@ export default function CrmResidenteFicha(props: Props) {
   const [extraForm, setExtraForm] = useState<ResidenteExtra | null>(null);
   const [extraSaving, setExtraSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [pendingBajaForm, setPendingBajaForm] = useState<ResidenteExtra | null>(null);
+  const [bajaPin, setBajaPin] = useState('');
+  const [bajaSaving, setBajaSaving] = useState(false);
+  const [bajaError, setBajaError] = useState('');
+  const showBajaPinModal = pendingBajaForm !== null;
 
   const [contactos, setContactos] = useState<Contacto[]>([]);
   const [showContactoForm, setShowContactoForm] = useState(false);
@@ -181,7 +188,7 @@ export default function CrmResidenteFicha(props: Props) {
   const loadExtra = useCallback(async () => {
     const { data } = await supabase
       .from('usuarios_servicios')
-      .select('tipo_identificacion, identificacion, genero, tipo_direccion, direccion, localidad, provincia, codigo_postal, pais, fecha_nacimiento, estado_civil, acronimo, foto_url')
+      .select('tipo_identificacion, identificacion, genero, tipo_direccion, direccion, localidad, provincia, codigo_postal, pais, fecha_nacimiento, fecha_alta, fecha_baja, estado_civil, acronimo, foto_url')
       .eq('id', usuario.id)
       .maybeSingle();
     setExtra((data ?? {}) as ResidenteExtra);
@@ -221,33 +228,81 @@ export default function CrmResidenteFicha(props: Props) {
 
   async function saveExtra() {
     if (!extraForm) return;
+    if ((extra?.fecha_baja ?? null) !== (extraForm.fecha_baja || null)) {
+      setBajaPin('');
+      setBajaError('');
+      setPendingBajaForm(extraForm);
+      return;
+    }
     setExtraSaving(true);
     setSaveError('');
+    const saved = await saveExtraRest(extraForm);
+    if (saved) {
+      setExtra(extraForm);
+      setExtraEditing(false);
+    }
+    setExtraSaving(false);
+  }
+
+  async function saveExtraRest(form: ResidenteExtra) {
     const { error } = await supabase.from('usuarios_servicios').update({
-      tipo_identificacion: extraForm.tipo_identificacion || null,
-      identificacion: extraForm.identificacion || null,
-      acronimo: extraForm.acronimo || null,
-      genero: extraForm.genero || null,
-      tipo_direccion: extraForm.tipo_direccion || null,
-      direccion: extraForm.direccion || null,
-      localidad: extraForm.localidad || null,
-      provincia: extraForm.provincia || null,
-      codigo_postal: extraForm.codigo_postal || null,
-      pais: extraForm.pais || null,
-      fecha_nacimiento: extraForm.fecha_nacimiento || null,
-      estado_civil: extraForm.estado_civil || null,
-      foto_url: extraForm.foto_url || null,
+      tipo_identificacion: form.tipo_identificacion || null,
+      identificacion: form.identificacion || null,
+      acronimo: form.acronimo || null,
+      genero: form.genero || null,
+      tipo_direccion: form.tipo_direccion || null,
+      direccion: form.direccion || null,
+      localidad: form.localidad || null,
+      provincia: form.provincia || null,
+      codigo_postal: form.codigo_postal || null,
+      pais: form.pais || null,
+      fecha_nacimiento: form.fecha_nacimiento || null,
+      fecha_alta: form.fecha_alta || null,
+      estado_civil: form.estado_civil || null,
+      foto_url: form.foto_url || null,
       updated_at: new Date().toISOString(),
     }).eq('id', usuario.id);
     if (error) {
       console.error('CRM resident information save failed', error);
       const code = (error as { code?: string }).code;
       setSaveError(code === '23505' ? 'Ya existe un residente con esa identificación.' : 'No se pudo guardar la información del residente.');
-    } else {
-      setExtra(extraForm);
-      setExtraEditing(false);
+      return false;
     }
-    setExtraSaving(false);
+    return true;
+  }
+
+  async function confirmBajaPin() {
+    if (!pendingBajaForm) return;
+    if (!bajaPin.trim()) { setBajaError('Introduce tu PIN para guardar la fecha de baja.'); return; }
+    setBajaSaving(true);
+    setBajaError('');
+    const { data, error } = await supabase.rpc('crm_set_fecha_baja', {
+      p_usuario_servicio_id: usuario.id,
+      p_fecha_baja: pendingBajaForm.fecha_baja || null,
+      p_pin: bajaPin.trim(),
+    });
+    const result = (data as { success: boolean; error_code: string | null }[] | null)?.[0] ?? null;
+    if (error || !result?.success) {
+      console.error('CRM resident fecha baja save failed', error);
+      const code = result?.error_code ?? '';
+      setBajaError(
+        code === 'PIN_REQUIRED' ? 'Introduce tu PIN para guardar la fecha de baja.'
+        : code === 'PIN_INVALID' ? 'El PIN no es válido para tu usuario.'
+        : code === 'NOT_AUTHORIZED' ? 'No tienes permiso para realizar esta acción.'
+        : code === 'RESIDENT_NOT_FOUND' ? 'No se ha encontrado el residente.'
+        : 'No se pudo guardar la fecha de baja.'
+      );
+      setBajaSaving(false);
+      return;
+    }
+    const saved = await saveExtraRest(pendingBajaForm);
+    if (saved) {
+      setExtra(pendingBajaForm);
+      setExtraEditing(false);
+      setPendingBajaForm(null);
+      setBajaPin('');
+    }
+    setBajaSaving(false);
   }
 
   async function saveContacto() {
@@ -556,6 +611,11 @@ export default function CrmResidenteFicha(props: Props) {
                     </select></div>
                   <div><label className="block text-xs font-medium mb-1" style={labelStyle}>Fecha nacimiento</label><input type="date" value={extraForm.fecha_nacimiento ?? ''} onChange={e => setExtraForm({ ...extraForm, fecha_nacimiento: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} /></div>
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div><label className="block text-xs font-medium mb-1" style={labelStyle}>Fecha de alta</label><input type="date" value={extraForm.fecha_alta ?? ''} onChange={e => setExtraForm({ ...extraForm, fecha_alta: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} /></div>
+                  <div><label className="block text-xs font-medium mb-1" style={labelStyle}>Fecha de baja</label><input type="date" value={extraForm.fecha_baja ?? ''} onChange={e => setExtraForm({ ...extraForm, fecha_baja: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} />
+                    <p className="text-xs mt-1" style={{ color: '#64748B' }}>Para guardar o quitar la fecha de baja se pedirá tu PIN.</p></div>
+                </div>
                 <div><label className="block text-xs font-medium mb-1" style={labelStyle}>Estado civil</label>
                   <select value={extraForm.estado_civil ?? ''} onChange={e => setExtraForm({ ...extraForm, estado_civil: e.target.value })} className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer" style={inputStyle}>
                     <option value="">-</option><option>Soltero/a</option><option>Casado/a</option><option>Viudo/a</option><option>Divorciado/a</option><option>Separado/a</option>
@@ -584,6 +644,7 @@ export default function CrmResidenteFicha(props: Props) {
                 <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><User size={16} style={{ color: '#0369A1' }} /></div><div><p className="text-xs" style={{ color: '#94A3B8' }}>Acrónimo</p><p className="text-sm font-medium" style={{ color: extra?.acronimo ? '#0369A1' : '#0F172A' }}>{extra?.acronimo || 'Sin acrónimo'}</p></div></div>
                 <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><User size={16} style={{ color: '#0369A1' }} /></div><div><p className="text-xs" style={{ color: '#94A3B8' }}>Género / Estado civil</p><p className="text-sm font-medium" style={{ color: '#0F172A' }}>{[extra?.genero, extra?.estado_civil].filter(Boolean).join(' · ') || 'Sin datos'}</p></div></div>
                 <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><Calendar size={16} style={{ color: '#0369A1' }} /></div><div><p className="text-xs" style={{ color: '#94A3B8' }}>Fecha nacimiento</p><p className="text-sm font-medium" style={{ color: '#0F172A' }}>{extra?.fecha_nacimiento ? new Date(extra.fecha_nacimiento).toLocaleDateString('es-ES') : 'Sin datos'}</p></div></div>
+                <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><Calendar size={16} style={{ color: '#0369A1' }} /></div><div><p className="text-xs" style={{ color: '#94A3B8' }}>Fecha de alta / baja</p><p className="text-sm font-medium" style={{ color: '#0F172A' }}>{[extra?.fecha_alta, extra?.fecha_baja].every(v => !v) ? 'Sin datos' : `Alta: ${extra?.fecha_alta ? new Date(extra.fecha_alta).toLocaleDateString('es-ES') : '—'} · Baja: ${extra?.fecha_baja ? new Date(extra.fecha_baja).toLocaleDateString('es-ES') : '—'}`}</p></div></div>
                 <div className="flex items-center gap-3"><div className="w-9 h-9 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><MapPin size={16} style={{ color: '#0369A1' }} /></div><div><p className="text-xs" style={{ color: '#94A3B8' }}>Dirección</p><p className="text-sm font-medium" style={{ color: '#0F172A' }}>{[extra?.direccion, extra?.localidad, extra?.provincia, extra?.codigo_postal].filter(Boolean).join(', ') || 'Sin dirección'}</p></div></div>
               </div>
             )}
@@ -645,6 +706,25 @@ export default function CrmResidenteFicha(props: Props) {
               ))}
             </div>
           )}
+          {showBajaPinModal && pendingBajaForm && (
+            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)' }}>
+              <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+                <div className="flex items-start gap-3 mb-5">
+                  <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#FFF7ED' }}><KeyRound size={18} style={{ color: '#C2410C' }} /></div>
+                  <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar fecha de baja con PIN</h3>
+                    <p className="text-sm mt-1" style={{ color: '#475569' }}>Vas a {pendingBajaForm.fecha_baja ? `registrar la baja con fecha ${new Date(pendingBajaForm.fecha_baja).toLocaleDateString('es-ES')}` : 'quitar la fecha de baja'} de {selectedUserLabel}. Introduce tu PIN para confirmar.</p></div>
+                </div>
+                <label className="block text-xs font-semibold mb-1.5" style={labelStyle}>PIN de seguridad</label>
+                <input autoFocus type="password" inputMode="numeric" maxLength={12} value={bajaPin} onChange={(event) => setBajaPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') confirmBajaPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
+                {bajaError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{bajaError}</p>}
+                <div className="flex justify-end gap-2 mt-6">
+                  <button onClick={() => { setShowBajaPinModal(false); setPendingBajaForm(null); setBajaPin(''); setBajaError(''); }} disabled={bajaSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+                  <button onClick={confirmBajaPin} disabled={bajaSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><KeyRound size={14} /> {bajaSaving ? 'Guardando...' : 'Confirmar con PIN'}</button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {showContactoForm && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
               <div className="w-full max-w-md rounded-2xl p-6 max-h-[90vh] overflow-y-auto" style={{ backgroundColor: '#FFFFFF' }}>

@@ -706,25 +706,6 @@ export default function CrmResidenteFicha(props: Props) {
               ))}
             </div>
           )}
-          {showBajaPinModal && pendingBajaForm && (
-            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)' }}>
-              <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
-                <div className="flex items-start gap-3 mb-5">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#FFF7ED' }}><KeyRound size={18} style={{ color: '#C2410C' }} /></div>
-                  <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar fecha de baja con PIN</h3>
-                    <p className="text-sm mt-1" style={{ color: '#475569' }}>Vas a {pendingBajaForm.fecha_baja ? `registrar la baja con fecha ${new Date(pendingBajaForm.fecha_baja).toLocaleDateString('es-ES')}` : 'quitar la fecha de baja'} de {selectedUserLabel}. Introduce tu PIN para confirmar.</p></div>
-                </div>
-                <label className="block text-xs font-semibold mb-1.5" style={labelStyle}>PIN de seguridad</label>
-                <input autoFocus type="password" inputMode="numeric" maxLength={12} value={bajaPin} onChange={(event) => setBajaPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') confirmBajaPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
-                {bajaError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{bajaError}</p>}
-                <div className="flex justify-end gap-2 mt-6">
-                  <button onClick={() => { setShowBajaPinModal(false); setPendingBajaForm(null); setBajaPin(''); setBajaError(''); }} disabled={bajaSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
-                  <button onClick={confirmBajaPin} disabled={bajaSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><KeyRound size={14} /> {bajaSaving ? 'Guardando...' : 'Confirmar con PIN'}</button>
-                </div>
-              </div>
-            </div>
-          )}
-
           {showContactoForm && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
               <div className="w-full max-w-md rounded-2xl p-6 max-h-[90vh] overflow-y-auto" style={{ backgroundColor: '#FFFFFF' }}>
@@ -1078,6 +1059,25 @@ export default function CrmResidenteFicha(props: Props) {
       {/* === Tab: Sesiones === */}
       {detailTab === 'sesiones' && (
         <CrmSesionesModule usuarioId={usuario.id} autorNombre={props.autorNombre ?? ''} isAdmin={canEdit} />
+      )}
+
+      {showBajaPinModal && pendingBajaForm && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)' }}>
+          <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+            <div className="flex items-start gap-3 mb-5">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#FFF7ED' }}><KeyRound size={18} style={{ color: '#C2410C' }} /></div>
+              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar fecha de baja con PIN</h3>
+                <p className="text-sm mt-1" style={{ color: '#475569' }}>Vas a {pendingBajaForm.fecha_baja ? `registrar la baja con fecha ${new Date(pendingBajaForm.fecha_baja).toLocaleDateString('es-ES')}` : 'quitar la fecha de baja'} de {selectedUserLabel}. Introduce tu PIN para confirmar.</p></div>
+            </div>
+            <label className="block text-xs font-semibold mb-1.5" style={labelStyle}>PIN de seguridad</label>
+            <input autoFocus type="password" inputMode="numeric" maxLength={12} value={bajaPin} onChange={(event) => setBajaPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') confirmBajaPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
+            {bajaError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{bajaError}</p>}
+            <div className="flex justify-end gap-2 mt-6">
+              <button onClick={() => { setShowBajaPinModal(false); setPendingBajaForm(null); setBajaPin(''); setBajaError(''); }} disabled={bajaSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+              <button onClick={confirmBajaPin} disabled={bajaSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><KeyRound size={14} /> {bajaSaving ? 'Guardando...' : 'Confirmar con PIN'}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

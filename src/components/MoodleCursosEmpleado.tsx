@@ -419,7 +419,7 @@ export default function MoodleCursosEmpleado({ theme, onOpenExams }: MoodleCurso
         <div className="absolute -right-8 -top-10 w-36 h-36 rounded-full" style={{ backgroundColor: 'rgba(255,255,255,0.1)' }} />
         <div className="relative flex items-center gap-4">
           <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ backgroundColor: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.25)' }}><BookOpen size={28} style={{ color: '#FFFFFF' }} /></div>
-          <div><p className="text-xs font-medium uppercase tracking-[0.18em]" style={{ color: 'rgba(255,255,255,0.72)' }}>Formacion online</p><h3 className="text-xl font-bold mt-1" style={{ color: '#FFFFFF' }}>Moodle</h3><p className="text-sm mt-1" style={{ color: 'rgba(255,255,255,0.82)' }}>Accede a tus cursos y materiales de aprendizaje.</p></div>
+          <div><p className="text-xs font-medium uppercase tracking-[0.18em]" style={{ color: 'rgba(255,255,255,0.72)' }}>Formacion online</p><h3 className="text-xl font-bold mt-1" style={{ color: '#FFFFFF' }}>E-Learning</h3><p className="text-sm mt-1" style={{ color: 'rgba(255,255,255,0.82)' }}>Accede a tus cursos y materiales de aprendizaje.</p></div>
         </div>
       </div>
 

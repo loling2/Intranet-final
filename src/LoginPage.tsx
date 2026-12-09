@@ -3440,7 +3440,7 @@ useEffect(() => {
                 }}
               >
                 <BookOpen size={15} />
-                <span>e-learning</span>
+                <span>E-Learning</span>
               </button>
               <button
                 onClick={() => setFormacionSubTab('examenes')}

@@ -3,14 +3,13 @@ import { supabase } from '../supabaseClient';
 import {
   Users, Calendar, Plus, X, Search, Building2, ChevronLeft, ChevronRight,
   LogOut, KeyRound, Clock, AlertCircle, User, Phone, Mail, FileText,
-  FolderOpen, AlertTriangle, BarChart3, ClipboardList, Pill, Trash2,
+  AlertTriangle, BarChart3, ClipboardList, Pill, Trash2,
   ToggleLeft, ToggleRight, ScrollText,
 } from 'lucide-react';
 import ChangePasswordModal from './ChangePasswordModal';
 import SocietySwitcher from '../SocietySwitcher';
 import ProfileSwitcher, { type ProfileOption } from './ProfileSwitcher';
 import HelpPanel from './HelpPanel';
-import CrmDocumentosModule from './CrmDocumentosModule';
 import CrmIncidenciasModule from './CrmIncidenciasModule';
 import CrmResidenteFicha from './CrmResidenteFicha';
 import CrmActividadesModule from './CrmActividadesModule';
@@ -138,7 +137,6 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [notaSaving, setNotaSaving] = useState(false);
   const [notaError, setNotaError] = useState('');
   const [editingNotaId, setEditingNotaId] = useState<string | null>(null);
-  const [onDeleteNota, setOnDeleteNota] = useState<((id: string) => void) | null>(null);
   const [filterFecha, setFilterFecha] = useState('');
 
 
@@ -204,7 +202,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
         .from('usuarios_servicios_centros')
         .select('usuario_servicio_id, centro_id, centros(id, nombre)')
         .in('usuario_servicio_id', userIds);
-      for (const row of (asignaciones ?? []) as { usuario_servicio_id: string; centros: { id: string; nombre: string } | null }[]) {
+      for (const row of (asignaciones ?? []) as unknown as { usuario_servicio_id: string; centros: { id: string; nombre: string } | null }[]) {
         const uid = row.usuario_servicio_id;
         const centro = row.centros;
         if (!centro) continue;
@@ -267,7 +265,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
         }).eq('id', editingId);
         if (error) throw error;
       } else {
-        const { error } = await supabase.rpc('create_crm_residente', {
+        const { error } = await supabase.rpc('create_crm_residente_v2', {
           p_nombre: formNombre.trim(),
           p_apellidos: formApellidos.trim(),
           p_email: formEmail.trim(),
@@ -374,7 +372,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const openNotaModal = (fechaISO: string) => { setNotaFecha(fechaISO); setNotaContenido(''); setNotaError(''); setEditingNotaId(null); setShowNotaModal(true); };
   const openQuickNotaPicker = () => { setQuickNotaSearch(''); setShowQuickNotaPicker(true); };
   const openEditNotaModal = (nota: { id: string; fecha: string | null; autor_nombre: string; contenido: string }) => {
-    setEditingNotaId(nota.id); setNotaFecha(nota.fecha); setNotaAutor(nota.autor_nombre); setNotaContenido(nota.contenido); setNotaError(''); setShowNotaModal(true);
+    setEditingNotaId(nota.id); setNotaFecha(nota.fecha ?? ''); setNotaAutor(nota.autor_nombre); setNotaContenido(nota.contenido); setNotaError(''); setShowNotaModal(true);
   };
   const handleDeleteNota = async (notaId: string) => {
     if (!selectedUsuario) return;

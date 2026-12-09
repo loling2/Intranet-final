@@ -5,7 +5,7 @@ import {
   User, Mail, Phone, Building2, Calendar, FolderOpen, FileText,
   Heart, Pill, Users, CreditCard, Plus, X, Trash2, Save, MapPin,
   Contact, Stethoscope, Activity, ClipboardList, Phone as PhoneIcon, Ambulance, FileSignature,
-  Upload, Download, Loader2, AlertCircle, ToggleLeft, ToggleRight, KeyRound,
+  Upload, Download, Loader2, AlertCircle, ToggleLeft, ToggleRight,
 } from 'lucide-react';
 import CrmDocumentosModule from './CrmDocumentosModule';
 import CrmSeguimientoModule from './CrmSeguimientoModule';
@@ -46,7 +46,7 @@ interface Props {
   nextMonth: () => void;
   goToday: () => void;
   openNotaModal: (iso: string) => void;
-  openEditNotaModal: (nota: { id: string; fecha: string; autor_nombre: string; contenido: string }) => void;
+  openEditNotaModal: (nota: { id: string; fecha: string | null; autor_nombre: string; contenido: string }) => void;
   onDeleteNota: (id: string) => void;
   notasDisplay: { id: string; fecha: string | null; autor_nombre: string; contenido: string; created_at: string }[];
   MONTH_NAMES: string[];
@@ -241,7 +241,8 @@ export default function CrmResidenteFicha(props: Props) {
     }).eq('id', usuario.id);
     if (error) {
       console.error('CRM resident information save failed', error);
-      setSaveError('No se pudo guardar la información del residente.');
+      const code = (error as { code?: string }).code;
+      setSaveError(code === '23505' ? 'Ya existe un residente con esa identificación.' : 'No se pudo guardar la información del residente.');
     } else {
       setExtra(extraForm);
       setExtraEditing(false);

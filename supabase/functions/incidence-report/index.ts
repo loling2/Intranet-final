@@ -685,7 +685,7 @@ Deno.serve(async (req: Request) => {
           .select("empleado_id, nombre_empleado, fecha, timestamp, timestamp_corregido, tipo_evento, nota_correccion")
           .in("fecha", [targetDate, followingDate])
           .in("tipo_evento", ["entrada", "salida"])
-          .in("empleado_id", supEmpIds)
+          .in("empleado_id", supEmployeeIds)
           .order("timestamp", { ascending: true });
 
         if (supFichErr) throw new Error(supFichErr.message);
@@ -730,7 +730,7 @@ Deno.serve(async (req: Request) => {
             } else {
               const upperName = s.nombre.trim().toUpperCase();
               for (const [empId, emp] of allActiveEmpleados) {
-                if (emp.nombre.trim().toUpperCase() === upperName && supEmpIds.includes(empId)) {
+                if (emp.nombre.trim().toUpperCase() === upperName && supEmpIds.has(empId)) {
                   supFicharonIds.add(empId);
                   break;
                 }
@@ -741,7 +741,7 @@ Deno.serve(async (req: Request) => {
 
         // Detect supervisor's employees who did NOT fichar
         {
-          for (const empId of supEmpIds) {
+          for (const empId of supEmployeeIds) {
             if (!supFicharonIds.has(empId)) {
               const emp = allActiveEmpleados.get(empId);
               if (emp && emp.centro_trabajo && emp.centro_trabajo.trim() !== "") {
@@ -782,7 +782,7 @@ Deno.serve(async (req: Request) => {
         supCorrectos.sort((a, b) => a.localeCompare(b));
 
         const centerNames = new Map<string, Set<string>>();
-        for (const employeeId of supEmpIds) {
+        for (const employeeId of supEmployeeIds) {
           const employee = allActiveEmpleados.get(employeeId);
           const center = employee?.centro_trabajo?.trim() || "Sin centro asignado";
           if (!centerNames.has(center)) centerNames.set(center, new Set());
@@ -813,7 +813,7 @@ Deno.serve(async (req: Request) => {
         const supDiag: Record<string, unknown> = {
           from: supCuenta.email,
           to: supRecipient,
-          num_empleados: supEmpIds.length,
+          num_empleados: supEmployeeIds.length,
           num_fichajes: supFichajes?.length ?? 0,
           num_incidencias: supIncidencias.length,
           num_correctos: supCorrectos.length,

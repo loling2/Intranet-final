@@ -1231,11 +1231,10 @@ function IncidenciasSection() {
 
   useEffect(() => {
     (async () => {
-      const [{ data: ed }, { data: en }, { data: hr }, { data: sc }, { data: ci }, { data: cuentasData }] = await Promise.all([
+      const [{ data: ed }, { data: en }, { data: hr }, { data: sc }, { data: cuentasData }] = await Promise.all([
         supabase.from('ui_settings').select('value').eq('key', 'incidence_report_email').maybeSingle(),
         supabase.from('ui_settings').select('value').eq('key', 'incidence_report_enabled').maybeSingle(),
         supabase.from('ui_settings').select('value').eq('key', 'incidence_report_hour').maybeSingle(),
-        supabase.from('ui_settings').select('value').eq('key', 'incidence_report_sender_cuenta_id').maybeSingle(),
         supabase.from('ui_settings').select('value').eq('key', 'incidence_report_sender_cuenta_id').maybeSingle(),
         supabase.from('email_cuentas').select('*').order('nombre'),
       ]);
@@ -1247,15 +1246,17 @@ function IncidenciasSection() {
       else if (activeCuentas.length > 0) setSenderCuentaId(activeCuentas[0].id);
       setCuentas((cuentasData ?? []) as EmailCuenta[]);
 
-      // Load responsables (supervisor, rrhh, prevencion) with their assigned centros
+      // Load responsables (supervisor, rrhh, prevencion) with their assigned centros.
+      // Match either the primary role or any role in roles[] (multi-role support).
+      const staffRoles = ['supervisor', 'rrhh', 'prevencion', 'supervisor_gerontalia', 'rrhh_gerontalia', 'prevencion_gerontalia'];
       const { data: supData } = await supabase
         .from('user_profiles').select('id, nombre, email, role, roles')
-        .in('role', ['supervisor', 'rrhh', 'prevencion', 'supervisor_gerontalia', 'rrhh_gerontalia', 'prevencion_gerontalia'])
+        .or(`role.in.(${staffRoles.join(',')}),roles.ov.{${staffRoles.join(',')}}`)
         .eq('activo', true).order('nombre');
       const { data: supCentros } = await supabase
         .from('supervisor_centros').select('supervisor_id, centros(nombre)');
       const centrosMap = new Map<string, string[]>();
-      for (const sc of (supCentros ?? []) as { supervisor_id: string; centros: { nombre: string } | null }[]) {
+      for (const sc of ((supCentros ?? []) as unknown as { supervisor_id: string; centros: { nombre: string } | null }[])) {
         if (!centrosMap.has(sc.supervisor_id)) centrosMap.set(sc.supervisor_id, []);
         if (sc.centros?.nombre) centrosMap.get(sc.supervisor_id)!.push(sc.centros.nombre);
       }

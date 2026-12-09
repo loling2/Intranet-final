@@ -305,8 +305,10 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
   const [allCentros, setAllCentros] = useState<{ id: string; nombre: string }[]>([]);
   const [savingCentro, setSavingCentro] = useState(false);
 
+  const isSupervisorUser = user.role === 'supervisor' || user.role === 'supervisor_gerontalia' || (user.roles ?? []).some((r) => r === 'supervisor' || r === 'supervisor_gerontalia');
+
   const loadSupervisorEmpleados = useCallback(async () => {
-    if (user.role !== 'supervisor' && user.role !== 'supervisor_gerontalia') return;
+    if (!isSupervisorUser) return;
     try {
       const { data, error: err } = await supabase
         .from('supervisor_asignaciones')
@@ -325,7 +327,7 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
   }, [user.id, user.role]);
 
   const loadAllEmpleados = useCallback(async () => {
-    if (user.role !== 'supervisor' && user.role !== 'supervisor_gerontalia') return;
+    if (!isSupervisorUser) return;
     try {
       const { data, error: err } = await supabase
         .from('empleados')
@@ -337,14 +339,14 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
   }, [user.role]);
 
   const loadSupervisorCentros = useCallback(async () => {
-    if (user.role !== 'supervisor' && user.role !== 'supervisor_gerontalia') return;
+    if (!isSupervisorUser) return;
     try {
       const { data, error: err } = await supabase
         .from('supervisor_centros')
         .select('centro_id, centros(id, nombre)')
         .eq('supervisor_id', user.id);
       if (err) throw err;
-      const list = ((data ?? []) as { centro_id: string; centros: { id: string; nombre: string } | null }[])
+      const list = (((data ?? []) as unknown) as { centro_id: string; centros: { id: string; nombre: string } | null }[])
         .filter((r) => r.centros)
         .map((r) => ({ id: r.centros!.id, nombre: r.centros!.nombre }));
       setSupervisorCentros(list);
@@ -352,7 +354,7 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
   }, [user.id, user.role]);
 
   const loadAllCentros = useCallback(async () => {
-    if (user.role !== 'supervisor' && user.role !== 'supervisor_gerontalia') return;
+    if (!isSupervisorUser) return;
     try {
       const { data, error: err } = await supabase
         .from('centros')
@@ -1681,7 +1683,6 @@ export default function UserManagement({ currentUserRole, onImpersonate }: Props
 
             {/* Users with accounts */}
             {pageUsers.map((u) => {
-              const rc = ROLE_COLORS[u.role];
               const userSocieties = (u.societies ?? []).map((sid) => societies.find((s) => s.id === sid)).filter(Boolean);
               return (
                 <div key={u.id} className="px-6 py-4 grid grid-cols-1 sm:grid-cols-12 gap-4 items-center hover:bg-slate-50 transition-colors duration-150">

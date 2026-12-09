@@ -614,9 +614,10 @@ Deno.serve(async (req: Request) => {
         .eq("id", testSupervisorId).maybeSingle();
       supervisors = singleSup ? [singleSup] : [];
     } else {
+      const staffRoles = ["supervisor", "rrhh", "prevencion", "supervisor_gerontalia", "rrhh_gerontalia", "prevencion_gerontalia"];
       const { data } = await supabase
         .from("user_profiles").select("id, email, nombre, role, roles")
-        .in("role", ["supervisor", "rrhh", "prevencion", "supervisor_gerontalia", "rrhh_gerontalia", "prevencion_gerontalia"])
+        .or(`role.in.(${staffRoles.join(",")}),roles.ov.{${staffRoles.join(",")}}`)
         .eq("activo", true);
       supervisors = data;
     }

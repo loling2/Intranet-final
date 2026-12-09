@@ -11,8 +11,9 @@
 - **Logs**: pestaña en CRM-Residencias que registra altas, modificaciones, cambios de estado y eliminaciones de expedientes; visible solo para administración y RRHH (v1.0.20).
 - **Restricción por centros**: cada supervisor y coordinador solo ve los empleados de sus centros asignados, aplicada en servidor (no solo UI).
 - **Acceso al CRM por centro**: al crear un usuario se le activa el CRM con su centro. Los gestores (supervisor, coordinador, admin, RRHH) asignan/retiran centros manualmente desde Permisos → Empleados; cambios de centro en RRHH no afectan al CRM. Un empleado puede tener **varios centros** y verá los residentes de todos.
-- **Alta de residentes**: identificación (DNI/NIE/pasaporte) obligatoria y **única**, validada en servidor de forma normalizada (insensible a mayúsculas/espacios). Mensaje de duplicado: "Ya existe un residente con esa identificación."
+- **Alta de residentes**: identificación (DNI/NIE/pasaporte) obligatoria y **única**, validada en servidor de forma normalizada. Mensaje de duplicado: "Ya existe un residente con esa identificación."
 - **Edición de residentes** no toca asignaciones de centro (solo datos del residente); centros se gestionan únicamente desde Permisos.
+- **Módulo Email (Admin → Ajustes → Email)**: tabla "Informe por responsable" + informe automático nocturno con prueba de envío; lista centros por responsable (roles supervisor/RRHH/prevención) y envía informe por responsable a cada uno.
 
 ## Brand personality & voice
 
@@ -38,21 +39,23 @@
 - CRM-Residencias como módulo paralelo: tablas nuevas, 50 pestañas internas, 20 perfiles profesionales, ~260 permisos.
 - **Gestor de permisos** en pestaña Permisos (supervisor, coordinador, admin, rrhh): Ver/Crear/Editar/Borrar por perfil y pestaña; restricción también en servidor. Incidencias y Actividades se adaptan a permisos del perfil.
 - **v1.0.20**: pestaña **Logs** (auditoría, admin/rrhh) y filtro por centros para supervisores/coordinadores mediante consulta protegida en servidor.
-- **Sincronización centro → permiso CRM**: el trigger automático solo aplica **al crear el usuario**; cambios posteriores son manuales desde Permisos → Empleados. Función de asignación en servidor abierta a supervisor, coordinador, admin y RRHH, sin restricción de "centro propio".
+- **Sincronización centro → permiso CRM**: el trigger automático solo aplica **al crear el usuario**; cambios posteriores son manuales desde Permisos → Empleados. Función de asignación en servidor abierta a supervisor, coordinador, admin y RRHH.
 - Derivaciones: tabla nueva con RLS; validación del PIN en servidor (guarda nombre del titular); PDF generado en cliente con nombre normalizado. Cambio de PIN requirió reemplazar la función remota (PostgreSQL no permite cambiar columnas devueltas sin DROP).
 - Seguimiento diario: tabla nueva con autoría, RLS por permisos del módulo.
 - Migraciones aplicadas directamente en la BD remota (no siempre hay archivos locales de migración).
 - Corrección de fichajes: aprobación atómica en servidor creando el evento que falte; reparación histórica idempotente aplicada (0 pendientes).
-- **Última sesión**: editar residente ya no borra/crea asignaciones de centro (evita que un fallo deje al residente sin centro y desaparezca del listado); se eliminó el selector de centros del formulario de edición. Unicidad de identificación aplicada en servidor mediante función de alta con DNI existente en BD. Limpieza de tipos en archivos modificados (imports sin usar, moldeados, fechas nulas).
-- **Duplicados históricos**: se detectaron 7 parejas de residentes duplicados en BD; no se borraron/fusionaron para no perder datos; pendiente revisión manual del usuario.
+- **Última sesión (v1.0.21 aprox.)**: corregido que pantalla Email, informe nocturno y vista del propio supervisor solo miraran el **rol principal** del usuario. Ahora incluyen usuarios con supervisor/RRHH/prevención entre sus **roles múltiples** (caso Miriam, responsable de Residencia Ciudad de Tacoronte con rol principal `crm_residencias`). Arreglos en: tabla "Informe por responsable" de EmailModule, función remota del informe nocturno + prueba de envío, y cargador de centros de la vista del supervisor. Función desplegada; compilación limpia.
+- **Edición de residentes**: ya no borra/crea asignaciones de centro (evita que un fallo deje al residente sin centro y desaparezca del listado); unicidad de identificación aplicada en servidor mediante función de alta.
+- **Duplicados históricos**: 7 parejas de residentes duplicados en BD; no se borraron/fusionaron para no perder datos; pendiente revisión manual del usuario.
 - Fallos de compilación pueden quedar ocultos por recorte de salida; obtener el mensaje exacto antes de tocar código. La comprobación de tipos global arrastra errores antiguos en otros módulos; verificar solo archivos modificados.
-- Versionado incremental en cada cambio (actual v1.0.20).
+- Versionado incremental en cada cambio.
 
 ## Open questions & assumptions
 
+- Pendiente que el usuario confirme en Admin → Ajustes → Email que el centro de Miriam aparece en el informe por responsable.
 - Pendiente que el usuario revise manualmente las **7 parejas de residentes duplicados** (posible fusión conjunta).
 - Pendiente que el usuario pruebe: cambiar el centro de un empleado en RRHH y verificar que el CRM no se modifica, y añadir/quitar centros desde Permisos (multicentro).
-- Pendiente validar visualmente: navegación del panel, derivación real (PIN + PDF), seguimiento diario con calendario, pestaña Logs, y el nuevo flujo de alta/edición de residentes con DNI obligatorio y mensaje de duplicado.
+- Pendiente validar visualmente: navegación del panel, derivación real (PIN + PDF), seguimiento diario con calendario, pestaña Logs, y el flujo de alta/edición de residentes con DNI obligatorio.
 - Pendiente probar permisos con usuarios de cada perfil, y la restricción de centros con un supervisor y un coordinador de centros distintos.
 - Pendiente confirmar que el registro de derivaciones cubre estadísticas/auditoría.
 - Falta confirmar que las horas de fichaje se ven bien para todos tras la corrección.
@@ -62,4 +65,4 @@
 - Pendiente definir si se requieren tests automatizados para las policies de RLS.
 - Pendiente confirmar si el PDF de derivación cubre todo lo que el hospital requiere.
 - Pendiente confirmar si el seguimiento diario necesita edición/borrado restringido o si la RLS actual es suficiente.
-- Sin confirmar el volumen/retención esperado de la tabla de Logs ni si otros perfiles deberán consultarla.
+- Sin confirmar el volumen/retención espe…

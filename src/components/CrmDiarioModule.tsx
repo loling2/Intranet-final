@@ -259,6 +259,7 @@ export default function CrmDiarioModule() {
     if (code === 'TIPO_REQUIRED') return 'Selecciona el tipo de anotación.';
     if (code === 'TIPO_INVALID') return 'El tipo de anotación no es válido.';
     if (code === 'NOTA_INVALID') return 'La anotación ya no está disponible.';
+    if (code === 'AUTOR_ORIGINAL') return 'El autor original ya aparece en esta anotación.';
     if (code === 'DUPLICADO') return 'Ya has añadido tu firma a esta anotación.';
     return 'No se pudo guardar la anotación.';
   }

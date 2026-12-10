@@ -15,6 +15,12 @@ interface NotaDiario {
   tipo: string;
 }
 
+interface NotaFirma {
+  id: string;
+  nota_id: string;
+  autor_nombre: string;
+}
+
 interface CentroOption {
   id: string;
   nombre: string;
@@ -61,6 +67,8 @@ export default function CrmDiarioModule() {
   const [filtroTipo, setFiltroTipo] = useState('');
   const [centroElegido, setCentroElegido] = useState('');
   const [tipoElegido, setTipoElegido] = useState('Varios');
+  const [firmas, setFirmas] = useState<NotaFirma[]>([]);
+  const [signingNotaId, setSigningNotaId] = useState<string | null>(null);
 
   const year = calDate.getFullYear();
   const month = calDate.getMonth();
@@ -117,6 +125,16 @@ export default function CrmDiarioModule() {
       setNotas((data ?? []) as NotaDiario[]);
     }
     setLoading(false);
+
+    const { data: firmasData, error: firmasError } = await supabase
+      .from('crm_diario_general_nota_firmas')
+      .select('id, nota_id, autor_nombre');
+    if (firmasError) {
+      console.error('CRM diario general: no se pudieron cargar las firmas', firmasError);
+      setFirmas([]);
+    } else {
+      setFirmas((firmasData ?? []) as NotaFirma[]);
+    }
   }, []);
 
   useEffect(() => {
@@ -193,6 +211,8 @@ export default function CrmDiarioModule() {
     centros.find((centro) => centro.id === centroId)?.nombre ?? 'Sin centro';
   const centroParaGuardar = centroElegido || centrosDisponibles[0]?.id || '';
   const nombreCentroParaGuardar = centrosDisponibles.find((centro) => centro.id === centroParaGuardar)?.nombre ?? '';
+  const firmasDeNota = (notaId: string): NotaFirma[] =>
+    firmas.filter((firma) => firma.nota_id === notaId);
 
   const prevMonth = () => setCalDate(new Date(year, month - 1, 1));
   const nextMonth = () => setCalDate(new Date(year, month + 1, 1));
@@ -238,6 +258,8 @@ export default function CrmDiarioModule() {
     if (code === 'CENTRO_INVALID') return 'No tienes permiso para guardar anotaciones en ese centro.';
     if (code === 'TIPO_REQUIRED') return 'Selecciona el tipo de anotación.';
     if (code === 'TIPO_INVALID') return 'El tipo de anotación no es válido.';
+    if (code === 'NOTA_INVALID') return 'La anotación ya no está disponible.';
+    if (code === 'DUPLICADO') return 'Ya has añadido tu firma a esta anotación.';
     return 'No se pudo guardar la anotación.';
   }
 
@@ -245,14 +267,45 @@ export default function CrmDiarioModule() {
     window.print();
   }
 
+  function requestFirmar(notaId: string): void {
+    setSigningNotaId(notaId);
+    setPin('');
+    setPinError('');
+    setShowPinModal(true);
+  }
+
   async function confirmSaveWithPin(): Promise<void> {
+    const firmando = signingNotaId !== null;
     if (!pin.trim()) {
-      setPinError('Introduce tu PIN para guardar la anotación.');
+      setPinError(firmando ? 'Introduce el PIN de la persona que firma.' : 'Introduce tu PIN para guardar la anotación.');
       return;
     }
 
     setPinSaving(true);
     setPinError('');
+
+    if (firmando && signingNotaId) {
+      const { data: firmaData, error: firmaError } = await supabase.rpc('crm_firmar_nota_diario', {
+        p_nota_id: signingNotaId,
+        p_pin: pin.trim(),
+      });
+      const firmaResult = (firmaData as { success: boolean; error_code: string | null }[] | null)?.[0] ?? null;
+
+      if (firmaError || !firmaResult?.success) {
+        console.error('CRM diario general: firma de nota fallida', firmaError);
+        setPinError(mapPinError(firmaResult?.error_code ?? ''));
+        setPinSaving(false);
+        return;
+      }
+
+      setShowPinModal(false);
+      setSigningNotaId(null);
+      setPin('');
+      setPinSaving(false);
+      await load();
+      return;
+    }
+
     const { data, error } = await supabase.rpc('crm_crear_nota_diario_generico', {
       p_fecha: diaSeleccionado,
       p_contenido: contenido.trim(),
@@ -271,6 +324,7 @@ export default function CrmDiarioModule() {
 
     setShowPinModal(false);
     setShowForm(false);
+    setSigningNotaId(null);
     setPin('');
     setContenido('');
     setPinSaving(false);
@@ -392,9 +446,20 @@ export default function CrmDiarioModule() {
                     {nota.puesto && <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#EFF6FF', color: '#0369A1' }}>{nota.puesto}</span>}
                     <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>{nombreCentro(nota.centro_id)}</span>
                     {nota.autor_nombre && <span className="text-xs" style={{ color: '#94A3B8' }}>{nota.autor_nombre}</span>}
+                    <button
+                      onClick={() => requestFirmar(nota.id)}
+                      className="text-[11px] px-2 py-0.5 rounded-md font-medium cursor-pointer transition-colors hover:opacity-80"
+                      style={{ backgroundColor: '#F0FDF4', color: '#15803D', border: '1px solid #BBF7D0' }}>
+                      + Añadir asignación
+                    </button>
+                    {firmasDeNota(nota.id).length > 0 && (
+                      <span className="text-xs" style={{ color: '#64748B' }}>
+                        También: {firmasDeNota(nota.id).map((firma) => firma.autor_nombre || 'Firmante').join(', ')}
+                      </span>
+                    )}
                     <span className="text-[11px] ml-auto" style={{ color: '#CBD5E1' }}>{new Date(nota.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
-                  <p className="text-sm" style={{ color: '#1E293B', lineHeight: 1.5 }}>{nota.contenido}</p>
+                  <p className="text-sm whitespace-pre-wrap break-words" style={{ color: '#1E293B', lineHeight: 1.5 }}>{nota.contenido}</p>
                 </div>
               ))}
             </div>
@@ -482,14 +547,14 @@ export default function CrmDiarioModule() {
           <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
             <div className="flex items-start gap-3 mb-5">
               <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#FFF7ED' }}><KeyRound size={18} style={{ color: '#C2410C' }} /></div>
-              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar con PIN</h3><p className="text-sm mt-1" style={{ color: '#475569' }}>Introduce tu PIN para guardar la anotación del {formatDisplay(diaSeleccionado)}.</p></div>
+              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar con PIN</h3><p className="text-sm mt-1" style={{ color: '#475569' }}>{signingNotaId ? 'Introduce el PIN de la persona que firma para añadirla a la anotación.' : `Introduce tu PIN para guardar la anotación del ${formatDisplay(diaSeleccionado)}.`}</p></div>
             </div>
             <label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de seguridad</label>
             <input autoFocus type="password" inputMode="numeric" maxLength={12} value={pin} onChange={(event) => setPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') confirmSaveWithPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
             {pinError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{pinError}</p>}
             <div className="flex justify-end gap-2 mt-6">
-              <button onClick={() => { setShowPinModal(false); setPin(''); setPinError(''); }} disabled={pinSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
-              <button onClick={confirmSaveWithPin} disabled={pinSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}><KeyRound size={14} /> {pinSaving ? 'Guardando...' : 'Guardar anotación'}</button>
+              <button onClick={() => { setShowPinModal(false); setSigningNotaId(null); setPin(''); setPinError(''); }} disabled={pinSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+              <button onClick={confirmSaveWithPin} disabled={pinSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}><KeyRound size={14} /> {pinSaving ? 'Guardando...' : signingNotaId ? 'Añadir firma' : 'Guardar anotación'}</button>
             </div>
           </div>
         </div>
@@ -515,9 +580,10 @@ export default function CrmDiarioModule() {
                     <strong>{nombreCentro(nota.centro_id)}</strong>
                     {nota.puesto && <span>Puesto: {nota.puesto}</span>}
                     {nota.autor_nombre && <span>Autor: {nota.autor_nombre}</span>}
+                    {firmasDeNota(nota.id).length > 0 && <span>También: {firmasDeNota(nota.id).map((firma) => firma.autor_nombre || 'Firmante').join(', ')}</span>}
                     <span>Hora: {new Date(nota.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
-                  <p className="mt-2 text-sm" style={{ lineHeight: 1.5 }}>{nota.contenido}</p>
+                  <p className="mt-2 text-sm whitespace-pre-wrap break-words" style={{ lineHeight: 1.5 }}>{nota.contenido}</p>
                 </article>
               ))}
             </div>

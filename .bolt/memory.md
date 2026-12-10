@@ -25,7 +25,8 @@
 - Panel tipo CRM con pestañas superiores (Residentes, Diario, Incidencias, Actividades, Permisos, Logs); expediente por pestañas (50 en 5 áreas).
 - Listado de residentes: tarjetas clicables con búsqueda por nombre/DNI/código.
 - **Diario genérico**: calendario (mes + "Hoy") a la izquierda; anotaciones del día a la derecha como tarjetas con puesto, nombre, hora del autor y su tipo. **Filtro de centros** arriba a la derecha junto a "Nueva anotación" ("Todos los centros" + centros asignados); filtra calendario y tarjetas a la vez.
-- **Filtros de tipo bajo "Hoy"**: pestañas/chips para Varios, Comportamiento, Actividad interna, Actividad externa, cada uno con un **contador pequeño** de anotaciones nuevas del día/centro seleccionado (estilo tipo la referencia visual aportada por el usuario). Notas antiguas se muestran como "Varios".
+- **Filtros de tipo bajo "Hoy"**: pestañas/chips para Varios, Comportamiento, Actividad interna, Actividad externa, cada uno con un **contador pequeño** de anotaciones nuevas del día/centro seleccionado.
+- **Selector de tipo en el formulario**: cuadrícula de **botones** (no desplegable); el botón seleccionado se marca en **verde**. Preferencia del usuario: botones con estado verde activo en lugar de dropdowns.
 - Perfil CRM-Residencias en verde; botón de derivación rojo y prominente, modal en dos pasos.
 - Permisos → Empleados: interruptores por centro por empleado.
 - Formulario de edición de residente sin selector de centros, con nota explicativa.
@@ -41,14 +42,14 @@
 - **Fechas alta/baja**: cambio de fecha de baja solo vía función remota que valida PIN y rol gestor (usa `crm_es_gestor()`); retirados permisos residuales de `anon` sobre esa columna.
 - Edición de residentes no toca asignaciones de centro.
 - **Diario**: tabla y función remota nuevas; PIN validado en servidor; permiso integrado en gestor por perfil. Cada anotación guarda el **centro** de quien la crea; lectura restringida en servidor a los centros asignados (gestores admin/RRHH/supervisor/coordinador ven todos). Notas sin centro (antiguas) siguen visibles para todos.
-- **Tipos de anotación del Diario** (nuevo): columna de tipo añadida con validación en servidor en la función remota; cuatro valores: Varios, Comportamiento, Actividad interna, Actividad externa. Notas previas se tratan como "Varios". Contadores por tipo calculados para el día y centro filtrados. Selector de tipo integrado en el formulario de nueva anotación; cada tarjeta muestra su tipo. Compilación verificada.
+- **Tipos de anotación del Diario**: columna de tipo con validación en servidor en la función remota; cuatro valores: Varios, Comportamiento, Actividad interna, Actividad externa. Notas previas se tratan como "Varios". Contadores por tipo calculados para el día y centro filtrados. Selector de tipo como botones (seleccionado en verde) en el formulario de nueva anotación; cada tarjeta muestra su tipo. Compilación verificada.
 - Duplicados históricos: 7 parejas de residentes en BD, sin borrar/fusionar; pendiente revisión manual.
 - Fallos de compilación pueden quedar ocultos por recorte de salida; verificar solo archivos modificados.
 - Versionado incremental en cada cambio; migraciones aplicadas directamente en BD remota.
 
 ## Open questions & assumptions
 
-- **Pendiente que el usuario pruebe**: filtros de tipo con contadores del Diario (estilo de la última foto de referencia); Diario general (filtro de centros, calendario + anotaciones + detección de puesto/centro + PIN al guardar); pestaña Diario dentro de la ficha; editar residente y fecha de baja con PIN.
+- **Pendiente que el usuario pruebe**: botones de tipo del Diario (estado verde) con contadores/filtros; Diario general (filtro de centros, calendario + anotaciones + detección de puesto/centro + PIN al guardar); pestaña Diario dentro de la ficha; editar residente y fecha de baja con PIN.
 - Pendiente: confirmar informe de Miriam en Admin → Ajustes → Email; revisar los 7 duplicados; probar multicentro desde Permisos y que cambios en RRHH no afecten al CRM.
 - Pendiente validar visualmente: navegación, derivación (PIN+PDF), Logs, alta/edición de residentes con DNI obligatorio.
 - Pendiente probar permisos por perfil y restricción de centros con supervisor/coordinador de centros distintos.

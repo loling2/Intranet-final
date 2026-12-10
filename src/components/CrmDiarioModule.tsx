@@ -402,15 +402,26 @@ export default function CrmDiarioModule() {
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Tipo de anotación *</label>
-                <select
-                  value={tipoElegido}
-                  onChange={(event) => setTipoElegido(event.target.value)}
-                  className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer"
-                  style={inputStyle}>
-                  {TIPO_OPTIONS.filter((option) => option.value).map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  {TIPO_OPTIONS.filter((option) => option.value).map((option) => {
+                    const isSelected = tipoElegido === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setTipoElegido(option.value)}
+                        className="px-3 py-2 rounded-lg text-xs font-medium text-left cursor-pointer transition-colors"
+                        style={{
+                          backgroundColor: isSelected ? '#15803D' : '#F8FAFC',
+                          color: isSelected ? '#FFFFFF' : '#475569',
+                          border: isSelected ? '1px solid #15803D' : '1px solid #E2E8F0',
+                        }}>
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {centrosDisponibles.length > 1 ? (
                 <div>

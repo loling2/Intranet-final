@@ -4,11 +4,12 @@ import { supabase } from '../supabaseClient';
 import {
   User, Mail, Phone, Building2, Calendar, FolderOpen, FileText,
   Heart, Pill, Users, CreditCard, Plus, X, Trash2, Save, MapPin, KeyRound,
-  Contact, Stethoscope, Activity, ClipboardList, Phone as PhoneIcon, Ambulance, FileSignature,
+  Contact, Stethoscope, Activity, ClipboardList, Phone as PhoneIcon, Ambulance, FileSignature, BookOpen,
   Upload, Download, Loader2, AlertCircle, ToggleLeft, ToggleRight,
 } from 'lucide-react';
 import CrmDocumentosModule from './CrmDocumentosModule';
 import CrmSeguimientoModule from './CrmSeguimientoModule';
+import CrmDiarioModule from './CrmDiarioModule';
 import CrmLlamadasModule from './CrmLlamadasModule';
 import CrmTratamientosModule from './CrmTratamientosModule';
 import CrmAbvdModule from './CrmAbvdModule';
@@ -61,7 +62,7 @@ interface Props {
   onDelete?: () => void;
 }
 
-type DetailTab = 'info' | 'contactos' | 'cuentas' | 'medico' | 'tratamiento' | 'calendario' | 'documentos' | 'seguimiento' | 'llamadas' | 'abvd' | 'inc_sanitarias' | 'pautas' | 'pai' | 'sesiones';
+type DetailTab = 'info' | 'contactos' | 'cuentas' | 'medico' | 'tratamiento' | 'calendario' | 'documentos' | 'seguimiento' | 'llamadas' | 'abvd' | 'inc_sanitarias' | 'pautas' | 'pai' | 'sesiones' | 'diario';
 
 const FICHA_TAB_IDS = CRM_FICHA_PESTANAS.map((p) => p.key as DetailTab);
 
@@ -520,6 +521,7 @@ export default function CrmResidenteFicha(props: Props) {
     { id: 'pautas', label: 'Pautas', icon: ClipboardList },
     { id: 'pai', label: 'PAI / PIE', icon: FileSignature },
     { id: 'sesiones', label: 'Sesiones', icon: FileText },
+    { id: 'diario', label: 'Diario', icon: BookOpen },
     { id: 'calendario', label: 'Calendario y Notas', icon: Calendar },
     { id: 'documentos', label: 'Documentos', icon: FolderOpen },
   ];
@@ -1032,6 +1034,11 @@ export default function CrmResidenteFicha(props: Props) {
       {/* === Tab: Seguimiento diario === */}
       {detailTab === 'seguimiento' && (
         <CrmSeguimientoModule usuarioId={usuario.id} usuarioNombre={selectedUserLabel} autorNombre={props.autorNombre ?? ''} isAdmin={canEdit} />
+      )}
+
+      {/* === Tab: Diario === */}
+      {detailTab === 'diario' && (
+        <CrmDiarioModule usuarioId={usuario.id} usuarioNombre={selectedUserLabel} />
       )}
 
       {/* === Tab: Llamadas y visitas === */}

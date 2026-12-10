@@ -6,13 +6,13 @@
 - Requisito clave: **todo con tablas nuevas**, sin reutilizar ni alterar las tablas CRM existentes.
 - Registro de perfiles de acceso como texto en el usuario; alta de perfil nuevo requiere tocar migración BD, selector de perfiles, conmutador de login, panel de destino y gestor de permisos.
 - **Derivación a urgencias**: botón rojo; registra derivación + descarga PDF imprimible. Dos modales: motivo → PIN (cualquier PIN activo de intranet). Trazabilidad con titular del PIN, fecha y hora.
-- **Seguimiento diario**: registros permanentes (turno, contenido, intervenciones, autor), vista global + en ficha, calendario mensual.
+- **Diario del residente** (pestaña "Diario" en ficha, v. reciente): calendario mensual con puntito en días con anotaciones, notas visibles para todos (no separadas por profesión), autor + puesto de trabajo + hora; nueva anotación toma el día seleccionado y el puesto del usuario; **PIN obligatorio validado en servidor** para guardar. Registrada en gestor de permisos por perfil.
 - **Logs** de expedientes (altas, cambios, eliminaciones), solo admin/RRHH.
 - **Restricción por centros** para supervisores/coordinadores, aplicada en servidor.
 - **Acceso al CRM por centro**: asignación automática solo al crear usuario; después, manual desde Permisos → Empleados. Multicentro soportado.
 - **Alta de residentes**: identificación obligatoria y única, validada en servidor.
 - **Módulo Email (Admin → Ajustes)**: informe nocturno automático por responsable; incluye roles múltiples (supervisor/RRHH/prevención), no solo el rol principal.
-- **Ficha de residente (CRM antiguo)**: campos **Fecha de alta** y **Fecha de baja** en "Datos personales" junto a fecha de nacimiento; vacías por defecto y visibles en vista de lectura. La **baja exige PIN** (pantalla y servidor); el alta se guarda sin PIN.
+- **Ficha de residente (CRM antiguo)**: campos **Fecha de alta** y **Fecha de baja** en "Datos personales"; **la baja exige PIN** (pantalla y servidor); el alta se guarda sin PIN.
 
 ## Brand personality & voice
 
@@ -24,7 +24,7 @@
 - Vite + React; estilo alineado con la web existente del usuario.
 - Panel tipo CRM con 5 pestañas superiores: Residentes, Incidencias, Actividades, Permisos, Logs; expediente por pestañas (50 en 5 áreas).
 - Listado de residentes: tarjetas clicables con búsqueda por nombre/DNI/código.
-- Calendario mensual para seguimientos; registros como tarjetas con editar/eliminar.
+- Diario: calendario a la izquierda (navegación de mes + "Hoy"), anotaciones del día a la derecha como tarjetas con puesto, nombre y hora del autor.
 - Perfil CRM-Residencias en verde; botón de derivación rojo y prominente, modal en dos pasos.
 - Permisos → Empleados: interruptores por centro por empleado.
 - Formulario de edición de residente sin selector de centros, con nota explicativa.
@@ -38,17 +38,18 @@
 - Derivaciones: tabla nueva con RLS; PIN validado en servidor; PDF en cliente. Cambio de PIN requirió DROP/recreación de la función remota.
 - Corrección de fichajes: aprobación atómica en servidor; reparación histórica idempotente aplicada.
 - **v1.0.21 aprox.**: informe Email, vista de supervisor y función nocturna ya incluyen roles múltiples (caso Miriam, Residencia Ciudad de Tacoronte).
-- **Fechas alta/baja**: cambio de fecha de baja solo vía función remota que valida PIN y rol gestor (admin/RRHH/supervisor); revisados y retirados permisos residuales de `anon` sobre esa columna; verificado que el UPDATE de `anon` venía de permiso general de tabla. Compila correctamente.
+- **Fechas alta/baja**: cambio de fecha de baja solo vía función remota que valida PIN y rol gestor (admin/RRHH/supervisor); retirados permisos residuales de `anon` sobre esa columna.
 - Edición de residentes no toca asignaciones de centro.
+- **Diario**: migración BD nueva + módulo UI añadidos sin tocar lo existente; PIN validado en servidor; permiso de pestaña integrado en gestor por perfil.
 - Duplicados históricos: 7 parejas de residentes en BD, sin borrar/fusionar; pendiente revisión manual.
-- Fallos de compilación pueden quedar ocultos por recorte de salida; verificar solo archivos modificados (comprobación de tipos global arrastra errores antiguos).
+- Fallos de compilación pueden quedar ocultos por recorte de salida; verificar solo archivos modificados.
 - Versionado incremental en cada cambio; migraciones aplicadas directamente en BD remota.
 
 ## Open questions & assumptions
 
-- **Pendiente que el usuario pruebe**: editar un residente, poner fecha de baja, verificar que pide PIN y que un PIN erróneo muestra "El PIN no es válido para tu usuario."
+- **Pendiente que el usuario pruebe**: pestaña Diario de la ficha (calendario, nueva anotación con PIN); editar un residente y fecha de baja con PIN ("El PIN no es válido para tu usuario." si es erróneo).
 - Pendiente: confirmar informe de Miriam en Admin → Ajustes → Email; revisar los 7 duplicados; probar multicentro desde Permisos y que cambios en RRHH no afecten al CRM.
-- Pendiente validar visualmente: navegación, derivación (PIN+PDF), seguimiento con calendario, Logs, alta/edición de residentes con DNI obligatorio.
+- Pendiente validar visualmente: navegación, derivación (PIN+PDF), Logs, alta/edición de residentes con DNI obligatorio.
 - Pendiente probar permisos por perfil y restricción de centros con supervisor/coordinador de centros distintos.
-- Falta asignar permisos por rol profesional a las áreas, incluida Seguimiento diario.
-- Sin confirmar: si el PDF de derivación cubre lo que el hospital requiere; si el seguimiento diario necesita edición/borrado restringido; si `rrhh_gerontalia` difiere de `rrhh`; nombre de la tabla/campo supervisor→empleados; necesidad de tests de RLS; volumen/retención de datos.
+- Falta asignar permisos por rol profesional a las demás áreas de la ficha.
+- Sin confirmar: si el PDF de derivación cubre lo que el hospital requiere; si el Diario necesita edición/borrado restringido (ahora visible para todos, sin borrado mencionado); si `rrhh_gerontalia` difiere de `rrhh`; nombre de la tabla/campo supervisor→empleados; necesidad de tests de RLS; volumen/retención de datos.

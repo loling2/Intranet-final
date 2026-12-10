@@ -29,6 +29,7 @@ export const CRM_FICHA_PESTANAS: CrmPestanaDef[] = [
   { key: 'pautas', label: 'Pautas' },
   { key: 'pai', label: 'PAI / PIE' },
   { key: 'sesiones', label: 'Sesiones' },
+  { key: 'diario', label: 'Diario' },
   { key: 'calendario', label: 'Calendario y Notas' },
   { key: 'documentos', label: 'Documentos' },
 ];

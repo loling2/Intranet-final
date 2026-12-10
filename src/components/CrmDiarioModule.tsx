@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
 import {
-  Plus, KeyRound, Clock, Calendar, ChevronLeft, ChevronRight, BookOpen, User, X,
+  Plus, KeyRound, Clock, Calendar, ChevronLeft, ChevronRight, BookOpen, User, X, Building2,
 } from 'lucide-react';
 
 interface NotaDiario {
@@ -10,7 +10,13 @@ interface NotaDiario {
   puesto: string;
   contenido: string;
   autor_nombre: string | null;
+  centro_id: string | null;
   created_at: string;
+}
+
+interface CentroOption {
+  id: string;
+  nombre: string;
 }
 
 const MONTH_NAMES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -41,6 +47,9 @@ export default function CrmDiarioModule() {
   const [pin, setPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [pinSaving, setPinSaving] = useState(false);
+  const [centros, setCentros] = useState<CentroOption[]>([]);
+  const [misCentroIds, setMisCentroIds] = useState<string[]>([]);
+  const [filtroCentro, setFiltroCentro] = useState('');
 
   const year = calDate.getFullYear();
   const month = calDate.getMonth();
@@ -57,12 +66,16 @@ export default function CrmDiarioModule() {
     calendarCells.push({ date, iso: formatISO(date) });
   }
 
+  const notasVisibles = filtroCentro
+    ? notas.filter((nota) => nota.centro_id === filtroCentro)
+    : notas;
+
   const notasByDate: Record<string, number> = {};
-  for (const nota of notas) {
+  for (const nota of notasVisibles) {
     notasByDate[nota.fecha] = (notasByDate[nota.fecha] ?? 0) + 1;
   }
 
-  const notasDelDia = notas
+  const notasDelDia = notasVisibles
     .filter((nota) => nota.fecha === diaSeleccionado)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
@@ -70,7 +83,7 @@ export default function CrmDiarioModule() {
     setLoading(true);
     const { data, error } = await supabase
       .from('crm_diario_general_notas')
-      .select('id, fecha, puesto, contenido, autor_nombre, created_at')
+      .select('id, fecha, puesto, contenido, autor_nombre, centro_id, created_at')
       .order('fecha', { ascending: false })
       .order('created_at', { ascending: false });
 
@@ -120,6 +133,39 @@ export default function CrmDiarioModule() {
     loadPuesto();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadCentros(): Promise<void> {
+      const [{ data: todos }, { data: sessionData }] = await Promise.all([
+        supabase.from('centros').select('id, nombre').order('nombre'),
+        supabase.auth.getSession(),
+      ]);
+      const userId = sessionData.session?.user?.id;
+
+      let asignados: string[] = [];
+      if (userId) {
+        const { data: asignaciones, error } = await supabase
+          .from('crm_usuario_centros')
+          .select('centro_id')
+          .eq('user_id', userId);
+        if (error) console.error('CRM diario general: no se pudieron cargar los centros asignados', error);
+        asignados = ((asignaciones ?? []) as { centro_id: string }[]).map((row) => row.centro_id);
+      }
+
+      if (cancelled) return;
+      setCentros((todos ?? []) as CentroOption[]);
+      setMisCentroIds(asignados);
+    }
+
+    loadCentros();
+    return () => { cancelled = true; };
+  }, []);
+
+  const centrosDisponibles = misCentroIds.length > 0
+    ? centros.filter((centro) => misCentroIds.includes(centro.id))
+    : centros;
 
   const prevMonth = () => setCalDate(new Date(year, month - 1, 1));
   const nextMonth = () => setCalDate(new Date(year, month + 1, 1));
@@ -196,11 +242,26 @@ export default function CrmDiarioModule() {
             Anotaciones compartidas por fecha. Guardar requiere tu PIN.
           </p>
         </div>
-        <button onClick={openForm}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all"
-          style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
-          <Plus size={12} />Nueva anotación
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC' }}>
+            <Building2 size={13} style={{ color: '#64748B' }} />
+            <select
+              value={filtroCentro}
+              onChange={(event) => setFiltroCentro(event.target.value)}
+              className="bg-transparent text-xs font-medium outline-none cursor-pointer"
+              style={{ color: '#0F172A' }}>
+              <option value="">Todos los centros</option>
+              {centrosDisponibles.map((centro) => (
+                <option key={centro.id} value={centro.id}>{centro.nombre}</option>
+              ))}
+            </select>
+          </div>
+          <button onClick={openForm}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all"
+            style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
+            <Plus size={12} />Nueva anotación
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-[minmax(260px,320px)_1fr] gap-5">

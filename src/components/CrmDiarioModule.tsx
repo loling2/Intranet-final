@@ -12,6 +12,7 @@ interface NotaDiario {
   autor_nombre: string | null;
   centro_id: string | null;
   created_at: string;
+  tipo: string;
 }
 
 interface CentroOption {
@@ -21,6 +22,13 @@ interface CentroOption {
 
 const MONTH_NAMES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DAY_NAMES = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const TIPO_OPTIONS = [
+  { value: '', label: 'Todas' },
+  { value: 'Varios', label: 'Varios' },
+  { value: 'Comportamiento', label: 'Comportamiento' },
+  { value: 'Actividad interna', label: 'Actividad interna' },
+  { value: 'Actividad externa', label: 'Actividad externa' },
+] as const;
 
 function formatISO(date: Date): string {
   const year = date.getFullYear();
@@ -50,7 +58,9 @@ export default function CrmDiarioModule() {
   const [centros, setCentros] = useState<CentroOption[]>([]);
   const [misCentroIds, setMisCentroIds] = useState<string[]>([]);
   const [filtroCentro, setFiltroCentro] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState('');
   const [centroElegido, setCentroElegido] = useState('');
+  const [tipoElegido, setTipoElegido] = useState('Varios');
 
   const year = calDate.getFullYear();
   const month = calDate.getMonth();
@@ -76,15 +86,24 @@ export default function CrmDiarioModule() {
     notasByDate[nota.fecha] = (notasByDate[nota.fecha] ?? 0) + 1;
   }
 
-  const notasDelDia = notasVisibles
-    .filter((nota) => nota.fecha === diaSeleccionado)
+  const notasDelDiaSinTipo = notasVisibles
+    .filter((nota) => nota.fecha === diaSeleccionado);
+
+  const notasDelDiaPorTipo: Record<string, number> = {};
+  for (const nota of notasDelDiaSinTipo) {
+    const tipo = nota.tipo || 'Varios';
+    notasDelDiaPorTipo[tipo] = (notasDelDiaPorTipo[tipo] ?? 0) + 1;
+  }
+
+  const notasDelDia = notasDelDiaSinTipo
+    .filter((nota) => !filtroTipo || (nota.tipo || 'Varios') === filtroTipo)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
   const load = useCallback(async () => {
     setLoading(true);
     const { data, error } = await supabase
       .from('crm_diario_general_notas')
-      .select('id, fecha, puesto, contenido, autor_nombre, centro_id, created_at')
+      .select('id, fecha, puesto, contenido, autor_nombre, centro_id, created_at, tipo')
       .order('fecha', { ascending: false })
       .order('created_at', { ascending: false });
 
@@ -180,6 +199,7 @@ export default function CrmDiarioModule() {
   function openForm(): void {
     setContenido('');
     setCentroElegido('');
+    setTipoElegido('Varios');
     setFormError('');
     setShowForm(true);
   }
@@ -191,6 +211,10 @@ export default function CrmDiarioModule() {
     }
     if (!centroParaGuardar) {
       setFormError('Selecciona el centro donde guardar la anotación.');
+      return;
+    }
+    if (!tipoElegido) {
+      setFormError('Selecciona el tipo de anotación.');
       return;
     }
     setFormError('');
@@ -207,6 +231,8 @@ export default function CrmDiarioModule() {
     if (code === 'FECHA_REQUIRED') return 'Selecciona una fecha para la anotación.';
     if (code === 'CENTRO_REQUIRED') return 'Selecciona el centro donde guardar la anotación.';
     if (code === 'CENTRO_INVALID') return 'No tienes permiso para guardar anotaciones en ese centro.';
+    if (code === 'TIPO_REQUIRED') return 'Selecciona el tipo de anotación.';
+    if (code === 'TIPO_INVALID') return 'El tipo de anotación no es válido.';
     return 'No se pudo guardar la anotación.';
   }
 
@@ -223,6 +249,7 @@ export default function CrmDiarioModule() {
       p_contenido: contenido.trim(),
       p_pin: pin.trim(),
       p_centro_id: centroParaGuardar,
+      p_tipo: tipoElegido,
     });
     const result = (data as { success: boolean; error_code: string | null }[] | null)?.[0] ?? null;
 
@@ -313,6 +340,26 @@ export default function CrmDiarioModule() {
             <h4 className="text-sm font-semibold" style={{ color: '#0F172A' }}>{diaSeleccionado === todayISO ? 'Hoy' : formatDisplay(diaSeleccionado)}</h4>
             <span className="text-xs" style={{ color: '#94A3B8' }}>{notasDelDia.length} anotación{notasDelDia.length !== 1 ? 'es' : ''}</span>
           </div>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {TIPO_OPTIONS.map((option) => {
+              const count = option.value ? notasDelDiaPorTipo[option.value] ?? 0 : notasDelDiaSinTipo.length;
+              const isActive = filtroTipo === option.value;
+              return (
+                <button
+                  key={option.value || 'todas'}
+                  onClick={() => setFiltroTipo(option.value)}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer transition-colors"
+                  style={{
+                    backgroundColor: isActive ? '#E0F2FE' : '#F8FAFC',
+                    color: isActive ? '#0369A1' : '#64748B',
+                    border: isActive ? '1px solid #7DD3FC' : '1px solid #E2E8F0',
+                  }}>
+                  {option.label}
+                  {count > 0 && <span className="min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center text-[10px] font-bold" style={{ backgroundColor: isActive ? '#0369A1' : '#CBD5E1', color: isActive ? '#FFFFFF' : '#475569' }}>{count}</span>}
+                </button>
+              );
+            })}
+          </div>
           {loading ? (
             <div className="text-center py-10"><Clock size={18} className="mx-auto mb-2 animate-spin" style={{ color: '#0369A1' }} /></div>
           ) : notasDelDia.length === 0 ? (
@@ -325,6 +372,7 @@ export default function CrmDiarioModule() {
               {notasDelDia.map((nota) => (
                 <div key={nota.id} className="rounded-lg p-3" style={{ border: '1px solid #F1F5F9', backgroundColor: '#F8FAFC' }}>
                   <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#F0FDF4', color: '#15803D' }}>{nota.tipo || 'Varios'}</span>
                     {nota.puesto && <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#EFF6FF', color: '#0369A1' }}>{nota.puesto}</span>}
                     {nota.autor_nombre && <span className="text-xs" style={{ color: '#94A3B8' }}>{nota.autor_nombre}</span>}
                     <span className="text-[11px] ml-auto" style={{ color: '#CBD5E1' }}>{new Date(nota.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
@@ -351,6 +399,18 @@ export default function CrmDiarioModule() {
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ backgroundColor: '#F0F9FF', border: '1px solid #BAE6FD' }}>
                 <User size={14} style={{ color: '#0369A1' }} />
                 <span className="text-xs" style={{ color: '#0369A1' }}>Puesto de trabajo: <strong>{miPuesto || 'No configurado'}</strong> (se guarda automáticamente)</span>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Tipo de anotación *</label>
+                <select
+                  value={tipoElegido}
+                  onChange={(event) => setTipoElegido(event.target.value)}
+                  className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer"
+                  style={inputStyle}>
+                  {TIPO_OPTIONS.filter((option) => option.value).map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
               </div>
               {centrosDisponibles.length > 1 ? (
                 <div>

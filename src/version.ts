@@ -1,6 +1,14 @@
-export const APP_VERSION = 'v1.0.21';
+export const APP_VERSION = 'v1.0.22';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
+  {
+    version: 'v1.0.22',
+    date: '2026-12-10',
+    changes: [
+      'El Diario general muestra el centro de cada anotación para diferenciar registros con el mismo contenido',
+      'Informe imprimible del día seleccionado agrupado por tipo de anotación',
+    ],
+  },
   {
     version: 'v1.0.0',
     date: '2026-09-10',

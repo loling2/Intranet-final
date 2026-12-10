@@ -390,6 +390,7 @@ export default function CrmDiarioModule() {
                   <div className="flex flex-wrap items-center gap-2 mb-1.5">
                     <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#F0FDF4', color: '#15803D' }}>{nota.tipo || 'Varios'}</span>
                     {nota.puesto && <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#EFF6FF', color: '#0369A1' }}>{nota.puesto}</span>}
+                    <span className="text-[11px] px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>{nombreCentro(nota.centro_id)}</span>
                     {nota.autor_nombre && <span className="text-xs" style={{ color: '#94A3B8' }}>{nota.autor_nombre}</span>}
                     <span className="text-[11px] ml-auto" style={{ color: '#CBD5E1' }}>{new Date(nota.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>

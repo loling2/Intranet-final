@@ -2,21 +2,63 @@ import { StrictMode, Component, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
-import { APP_VERSION } from './version';
+import { APP_VERSION, isVersionNewer } from './version';
 
 const APP_VERSION_KEY = 'app_version';
+const VERSION_QUERY_KEY = 'app_version';
 
-function checkAppVersion() {
+async function clearBrowserCaches(): Promise<void> {
+  if (!('caches' in window)) return;
+  const keys = await caches.keys();
+  await Promise.all(keys.map((key) => caches.delete(key)));
+}
+
+async function checkAppVersion(): Promise<boolean> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 3000);
+
   try {
-    const stored = localStorage.getItem(APP_VERSION_KEY);
-    if (stored !== APP_VERSION) {
-      localStorage.setItem(APP_VERSION_KEY, APP_VERSION);
-      if ('caches' in window) {
-        caches.keys().then((keys) => keys.forEach((key) => caches.delete(key)));
+    const response = await fetch(`/version.json?check=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    const data = response.ok ? await response.json() as { version?: unknown } : null;
+    const latestVersion = typeof data?.version === 'string' && data.version.startsWith('v') ? data.version : null;
+    const currentUrl = new URL(window.location.href);
+    const versionRedirect = currentUrl.searchParams.get(VERSION_QUERY_KEY);
+
+    if (latestVersion && isVersionNewer(latestVersion, APP_VERSION) && versionRedirect !== latestVersion) {
+      try {
+        await clearBrowserCaches();
+      } catch (error) {
+        console.warn('No se pudieron limpiar todas las cachés del navegador', error);
       }
-      window.location.reload();
+      currentUrl.searchParams.set(VERSION_QUERY_KEY, latestVersion);
+      window.location.replace(currentUrl.toString());
+      return false;
     }
-  } catch { /* ignore */ }
+
+    if (versionRedirect === APP_VERSION) {
+      currentUrl.searchParams.delete(VERSION_QUERY_KEY);
+      window.history.replaceState({}, document.title, currentUrl.toString());
+    }
+
+    const storedVersion = localStorage.getItem(APP_VERSION_KEY);
+    if (storedVersion !== APP_VERSION) {
+      localStorage.setItem(APP_VERSION_KEY, APP_VERSION);
+      try {
+        await clearBrowserCaches();
+      } catch (error) {
+        console.warn('No se pudieron limpiar todas las cachés del navegador', error);
+      }
+    }
+  } catch (error) {
+    console.warn('No se pudo consultar la versión publicada', error);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  return true;
 }
 
 interface EBState { hasError: boolean; message: string }
@@ -47,12 +89,14 @@ class ErrorBoundary extends Component<{ children: ReactNode }, EBState> {
   }
 }
 
-checkAppVersion();
+checkAppVersion().then((shouldRender) => {
+  if (!shouldRender) return;
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>
-);
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>
+  );
+});

@@ -1,6 +1,14 @@
-export const APP_VERSION = 'v1.0.22';
+export const APP_VERSION = 'v1.0.23';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
+  {
+    version: 'v1.0.23',
+    date: '2026-12-10',
+    changes: [
+      'La web consulta la última versión publicada al abrirse y recarga automáticamente cuando hay cambios',
+      'version.json queda protegido contra cachés antiguas',
+    ],
+  },
   {
     version: 'v1.0.22',
     date: '2026-12-10',

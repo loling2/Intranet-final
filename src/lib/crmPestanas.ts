@@ -7,6 +7,7 @@ export interface CrmPestanaDef {
 
 export const CRM_PANEL_PESTANAS: CrmPestanaDef[] = [
   { key: 'residentes', label: 'Residentes' },
+  { key: 'diario', label: 'Diario' },
   { key: 'incidencias', label: 'Incidencias' },
   { key: 'actividades', label: 'Actividades' },
   { key: 'actas', label: 'Actas' },
@@ -34,7 +35,7 @@ export const CRM_FICHA_PESTANAS: CrmPestanaDef[] = [
   { key: 'documentos', label: 'Documentos' },
 ];
 
-export const CRM_TODAS_PESTANAS = [...CRM_PANEL_PESTANAS, ...CRM_FICHA_PESTANAS].map((p) => p.key);
+export const CRM_TODAS_PESTANAS = Array.from(new Set([...CRM_PANEL_PESTANAS, ...CRM_FICHA_PESTANAS].map((p) => p.key)));
 
 const CRM_PESTANAS_SIN_PERMISOS = CRM_TODAS_PESTANAS.filter((k) => k !== 'permisos');
 

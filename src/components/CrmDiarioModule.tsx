@@ -105,10 +105,10 @@ export default function CrmDiarioModule() {
 
   const notasDelDia = notasDelDiaSinTipo
     .filter((nota) => !filtroTipo || (nota.tipo || 'Varios') === filtroTipo)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   const notasDelDiaParaImprimir = [...notasDelDiaSinTipo]
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   const load = useCallback(async () => {
     setLoading(true);

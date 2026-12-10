@@ -24,10 +24,11 @@
 - Vite + React; estilo alineado con la web existente del usuario.
 - Panel tipo CRM con pestañas superiores (Residentes, Diario, Incidencias, Actividades, Permisos, Logs); expediente por pestañas (50 en 5 áreas).
 - Listado de residentes: tarjetas clicables con búsqueda por nombre/DNI/código.
-- **Diario genérico**: calendario (mes + "Hoy") a la izquierda; anotaciones del día a la derecha como tarjetas con puesto, nombre, hora del autor y su tipo. **Filtro de centros** arriba a la derecha junto a "Nueva anotación" ("Todos los centros" + centros asignados); filtra calendario y tarjetas a la vez.
-- **Tarjetas del Diario muestran el nombre del centro** (etiqueta verde) para diferenciar anotaciones iguales de centros distintos (v1.0.22).
-- **Filtros de tipo bajo "Hoy"**: pestañas/chips para Varios, Comportamiento, Actividad interna, Actividad externa, con **contador pequeño** de anotaciones nuevas del día/centro seleccionado.
-- **Selector de tipo en el formulario**: cuadrícula de **botones** (no desplegable); el botón seleccionado se marca en **verde**. Preferencia del usuario: botones con estado verde activo en lugar de dropdowns.
+- **Diario genérico**: calendario (mes + "Hoy") a la izquierda; anotaciones del día a la derecha como tarjetas con puesto, nombre, hora del autor y su tipo. **Filtro de centros** arriba a la derecha junto a "Nueva anotación"; filtra calendario y tarjetas a la vez.
+- **Orden del Diario**: anotaciones en **orden descendente (nuevas primero, antiguas debajo)**, también en el informe imprimible del día.
+- **Tarjetas del Diario muestran el nombre del centro** (etiqueta verde) para diferenciar anotaciones de centros distintos (v1.0.22).
+- **Filtros de tipo bajo "Hoy"**: pestañas/chips (Varios, Comportamiento, Actividad interna, Actividad externa) con **contador pequeño** de anotaciones nuevas del día/centro seleccionado.
+- **Selector de tipo en el formulario**: cuadrícula de **botones** (no desplegable); el seleccionado se marca en **verde**. Preferencia del usuario: botones con estado verde activo en lugar de dropdowns.
 - Perfil CRM-Residencias en verde; botón de derivación rojo y prominente, modal en dos pasos.
 - Permisos → Empleados: interruptores por centro por empleado.
 - Formulario de edición de residente sin selector de centros, con nota explicativa.
@@ -39,7 +40,8 @@
 - CRM-Residencias paralelo: 50 pestañas, 20 perfiles profesionales, ~260 permisos; gestor de permisos Ver/Crear/Editar/Borrar por perfil y pestaña, también en servidor.
 - Derivaciones: tabla nueva con RLS; PIN validado en servidor; PDF en cliente.
 - Corrección de fichajes: aprobación atómica en servidor; reparación histórica idempotente aplicada.
-- **v1.0.22**: tarjetas del Diario muestran el nombre del centro (etiqueta verde); compilación final verificada y lista para publicar.
+- **v1.0.22**: tarjetas del Diario con nombre de centro; compilación verificada.
+- **Posterior (v1.0.22+)**: orden descendente de anotaciones del Diario (pantalla e informe imprimible); compilación correcta sin tocar otras funciones.
 - **v1.0.21 aprox.**: informe Email y vista de supervisor con roles múltiples (caso Miriam, Residencia Ciudad de Tacoronte).
 - **Fechas alta/baja**: cambio de fecha de baja solo vía función remota que valida PIN y rol gestor (usa `crm_es_gestor()`); retirados permisos residuales de `anon` sobre esa columna.
 - Edición de residentes no toca asignaciones de centro.
@@ -52,7 +54,7 @@
 
 ## Open questions & assumptions
 
-- **Pendiente que el usuario pruebe**: tarjetas del Diario con nombre de centro visible (v1.0.22); botones de tipo con contadores/filtros; Diario general (filtro de centros, calendario + anotaciones + detección de puesto/centro + PIN al guardar); pestaña Diario dentro de la ficha; editar residente y fecha de baja con PIN.
+- **Pendiente que el usuario pruebe**: nuevo orden descendente del Diario (e informe imprimible); tarjetas con nombre de centro; botones de tipo con contadores/filtros; Diario general (filtro de centros, calendario + anotaciones + detección de puesto/centro + PIN al guardar); pestaña Diario dentro de la ficha; editar residente y fecha de baja con PIN.
 - Pendiente: confirmar informe de Miriam en Admin → Ajustes → Email; revisar los 7 duplicados; probar multicentro desde Permisos y que cambios en RRHH no afecten al CRM.
 - Pendiente validar visualmente: navegación, derivación (PIN+PDF), Logs, alta/edición de residentes con DNI obligatorio.
 - Pendiente probar permisos por perfil y restricción de centros con supervisor/coordinador de centros distintos.

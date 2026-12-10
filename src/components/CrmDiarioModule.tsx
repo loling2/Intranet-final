@@ -50,6 +50,7 @@ export default function CrmDiarioModule() {
   const [centros, setCentros] = useState<CentroOption[]>([]);
   const [misCentroIds, setMisCentroIds] = useState<string[]>([]);
   const [filtroCentro, setFiltroCentro] = useState('');
+  const [centroElegido, setCentroElegido] = useState('');
 
   const year = calDate.getFullYear();
   const month = calDate.getMonth();
@@ -166,6 +167,8 @@ export default function CrmDiarioModule() {
   const centrosDisponibles = misCentroIds.length > 0
     ? centros.filter((centro) => misCentroIds.includes(centro.id))
     : centros;
+  const centroParaGuardar = centroElegido || centrosDisponibles[0]?.id || '';
+  const nombreCentroParaGuardar = centrosDisponibles.find((centro) => centro.id === centroParaGuardar)?.nombre ?? '';
 
   const prevMonth = () => setCalDate(new Date(year, month - 1, 1));
   const nextMonth = () => setCalDate(new Date(year, month + 1, 1));
@@ -176,6 +179,7 @@ export default function CrmDiarioModule() {
 
   function openForm(): void {
     setContenido('');
+    setCentroElegido('');
     setFormError('');
     setShowForm(true);
   }
@@ -183,6 +187,10 @@ export default function CrmDiarioModule() {
   function requestSave(): void {
     if (!contenido.trim()) {
       setFormError('Escribe el contenido de la anotación.');
+      return;
+    }
+    if (!centroParaGuardar) {
+      setFormError('Selecciona el centro donde guardar la anotación.');
       return;
     }
     setFormError('');
@@ -197,6 +205,8 @@ export default function CrmDiarioModule() {
     if (code === 'NOT_AUTHORIZED') return 'No tienes permiso para realizar esta acción.';
     if (code === 'CONTENIDO_REQUIRED') return 'Escribe el contenido de la anotación.';
     if (code === 'FECHA_REQUIRED') return 'Selecciona una fecha para la anotación.';
+    if (code === 'CENTRO_REQUIRED') return 'Selecciona el centro donde guardar la anotación.';
+    if (code === 'CENTRO_INVALID') return 'No tienes permiso para guardar anotaciones en ese centro.';
     return 'No se pudo guardar la anotación.';
   }
 
@@ -212,6 +222,7 @@ export default function CrmDiarioModule() {
       p_fecha: diaSeleccionado,
       p_contenido: contenido.trim(),
       p_pin: pin.trim(),
+      p_centro_id: centroParaGuardar,
     });
     const result = (data as { success: boolean; error_code: string | null }[] | null)?.[0] ?? null;
 
@@ -341,6 +352,28 @@ export default function CrmDiarioModule() {
                 <User size={14} style={{ color: '#0369A1' }} />
                 <span className="text-xs" style={{ color: '#0369A1' }}>Puesto de trabajo: <strong>{miPuesto || 'No configurado'}</strong> (se guarda automáticamente)</span>
               </div>
+              {centrosDisponibles.length > 1 ? (
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Centro *</label>
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={inputStyle}>
+                    <Building2 size={14} style={{ color: '#64748B' }} />
+                    <select
+                      value={centroParaGuardar}
+                      onChange={(event) => setCentroElegido(event.target.value)}
+                      className="w-full bg-transparent text-sm outline-none cursor-pointer"
+                      style={{ color: '#0F172A' }}>
+                      {centrosDisponibles.map((centro) => (
+                        <option key={centro.id} value={centro.id}>{centro.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                  <Building2 size={14} style={{ color: '#64748B' }} />
+                  <span className="text-xs" style={{ color: '#475569' }}>Centro: <strong>{nombreCentroParaGuardar || 'No configurado'}</strong></span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Anotación *</label>
                 <textarea value={contenido} onChange={(event) => setContenido(event.target.value)} rows={4} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={inputStyle} placeholder="Escribe la anotación del día..." />

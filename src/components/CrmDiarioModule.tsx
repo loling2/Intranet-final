@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
 import {
-  Plus, KeyRound, Clock, Calendar, ChevronLeft, ChevronRight, BookOpen, User, X, Building2,
+  Plus, KeyRound, Clock, Calendar, ChevronLeft, ChevronRight, BookOpen, User, X, Building2, Printer,
 } from 'lucide-react';
 
 interface NotaDiario {
@@ -99,6 +99,9 @@ export default function CrmDiarioModule() {
     .filter((nota) => !filtroTipo || (nota.tipo || 'Varios') === filtroTipo)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 
+  const notasDelDiaParaImprimir = [...notasDelDiaSinTipo]
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
   const load = useCallback(async () => {
     setLoading(true);
     const { data, error } = await supabase
@@ -186,6 +189,8 @@ export default function CrmDiarioModule() {
   const centrosDisponibles = misCentroIds.length > 0
     ? centros.filter((centro) => misCentroIds.includes(centro.id))
     : centros;
+  const nombreCentro = (centroId: string | null): string =>
+    centros.find((centro) => centro.id === centroId)?.nombre ?? 'Sin centro';
   const centroParaGuardar = centroElegido || centrosDisponibles[0]?.id || '';
   const nombreCentroParaGuardar = centrosDisponibles.find((centro) => centro.id === centroParaGuardar)?.nombre ?? '';
 
@@ -236,6 +241,10 @@ export default function CrmDiarioModule() {
     return 'No se pudo guardar la anotación.';
   }
 
+  function imprimirDia(): void {
+    window.print();
+  }
+
   async function confirmSaveWithPin(): Promise<void> {
     if (!pin.trim()) {
       setPinError('Introduce tu PIN para guardar la anotación.');
@@ -272,7 +281,8 @@ export default function CrmDiarioModule() {
   const inputStyle = { border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' } as const;
 
   return (
-    <div className="rounded-2xl p-5" style={cardStyle}>
+    <>
+    <div className="rounded-2xl p-5 print:hidden" style={cardStyle}>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Diario general</h3>
@@ -281,6 +291,12 @@ export default function CrmDiarioModule() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={imprimirDia}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+            style={{ backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>
+            <Printer size={13} />Imprimir día
+          </button>
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC' }}>
             <Building2 size={13} style={{ color: '#64748B' }} />
             <select
@@ -478,5 +494,37 @@ export default function CrmDiarioModule() {
         </div>
       )}
     </div>
+    <div className="hidden print:block p-8" style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}>
+      <div className="mb-6" style={{ borderBottom: '2px solid #0F172A', paddingBottom: '16px' }}>
+        <h1 className="text-2xl font-bold">Diario general</h1>
+        <p className="mt-1 text-sm" style={{ color: '#475569' }}>
+          Fecha: {formatDisplay(diaSeleccionado)} · Centro: {filtroCentro ? nombreCentro(filtroCentro) : 'Todos los centros'}
+        </p>
+      </div>
+      {TIPO_OPTIONS.filter((option) => option.value).map((option) => {
+        const notasTipo = notasDelDiaParaImprimir.filter((nota) => (nota.tipo || 'Varios') === option.value);
+        if (notasTipo.length === 0) return null;
+        return (
+          <section key={option.value} className="mb-6">
+            <h2 className="mb-3 text-base font-bold" style={{ color: '#15803D' }}>{option.label} ({notasTipo.length})</h2>
+            <div className="space-y-3">
+              {notasTipo.map((nota) => (
+                <article key={nota.id} className="rounded-lg p-3" style={{ border: '1px solid #CBD5E1' }}>
+                  <div className="flex flex-wrap gap-3 text-xs" style={{ color: '#475569' }}>
+                    <strong>{nombreCentro(nota.centro_id)}</strong>
+                    {nota.puesto && <span>Puesto: {nota.puesto}</span>}
+                    {nota.autor_nombre && <span>Autor: {nota.autor_nombre}</span>}
+                    <span>Hora: {new Date(nota.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                  <p className="mt-2 text-sm" style={{ lineHeight: 1.5 }}>{nota.contenido}</p>
+                </article>
+              ))}
+            </div>
+          </section>
+        );
+      })}
+      {notasDelDiaParaImprimir.length === 0 && <p className="text-sm" style={{ color: '#64748B' }}>No hay anotaciones para este día.</p>}
+    </div>
+    </>
   );
 }

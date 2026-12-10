@@ -113,8 +113,6 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [filterCentro, setFilterCentro] = useState<string>('');
   const [residentStatus, setResidentStatus] = useState<ResidentStatus>('activos');
   const [selectedUsuario, setSelectedUsuario] = useState<UsuarioServicio | null>(null);
-  const [selectedDiarioUsuario, setSelectedDiarioUsuario] = useState<UsuarioServicio | null>(null);
-  const [diarioSearch, setDiarioSearch] = useState('');
   const [showUsuarioForm, setShowUsuarioForm] = useState(false);
   const [centros, setCentros] = useState<CentroOption[]>([]);
   const [showQuickNotaPicker, setShowQuickNotaPicker] = useState(false);
@@ -418,13 +416,6 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   };
   const notasDisplay = filterFecha ? notas.filter((n) => n.fecha === filterFecha) : notas;
 
-  const diarioUsuarios = usuarios.filter((u) => {
-    if (u.borrado_at || !u.activo) return false;
-    if (!diarioSearch.trim()) return true;
-    const query = diarioSearch.trim().toLowerCase();
-    return `${u.nombre} ${u.apellidos ?? ''} ${u.acronimo ?? ''} ${u.identificacion ?? ''}`.toLowerCase().includes(query);
-  });
-
   const filteredUsuarios = usuarios.filter((u) => {
     if (residentStatus === 'borrados' ? !u.borrado_at : u.borrado_at || (residentStatus === 'activos' ? !u.activo : u.activo)) return false;
     if (filterCentro && !(u.centros ?? []).some((c) => c.id === filterCentro)) return false;
@@ -507,7 +498,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
         {/* Tabs */}
         <div className="md:hidden mb-6">
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-            <select value={activeTab} onChange={(e) => { setActiveTab(e.target.value as CrmTab); setSelectedUsuario(null); setSelectedDiarioUsuario(null); }}
+            <select value={activeTab} onChange={(e) => { setActiveTab(e.target.value as CrmTab); setSelectedUsuario(null); }}
               className="flex-1 bg-transparent text-sm font-medium outline-none cursor-pointer" style={{ color: '#0F172A' }}>
               {CRM_TABS.filter((t) => tabVisible(t.id, pestanasPermitidas ?? [], isGestor, isAdmin)).map((t) => (
                 <option key={t.id} value={t.id}>{t.label}</option>
@@ -520,7 +511,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
             const TabIcon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
-              <button key={tab.id} onClick={() => { setActiveTab(tab.id); setSelectedUsuario(null); setSelectedDiarioUsuario(null); }}
+              <button key={tab.id} onClick={() => { setActiveTab(tab.id); setSelectedUsuario(null); }}
                 className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg text-xs sm:text-sm font-medium transition-all cursor-pointer whitespace-nowrap flex-shrink-0"
                 style={{ backgroundColor: isActive ? '#0369A1' : 'transparent', color: isActive ? '#FFFFFF' : '#64748B' }}>
                 <TabIcon size={13} />{tab.label}
@@ -813,58 +804,14 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
           </div>
         )}
 
-        {/* === Tab: Diario (selector de residente + calendario) === */}
+        {/* === Tab: Diario general === */}
         {activeTab === 'diario' && (
           <div className="space-y-6">
-            {!selectedDiarioUsuario ? (
-              <>
-                <div>
-                  <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Diario</h2>
-                  <p className="text-sm" style={{ color: '#64748B' }}>Selecciona un residente para consultar y registrar sus anotaciones.</p>
-                </div>
-                <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-                  <Search size={16} style={{ color: '#64748B' }} />
-                  <input type="text" value={diarioSearch} onChange={(e) => setDiarioSearch(e.target.value)}
-                    placeholder="Buscar residente por nombre, acrónimo o identificación..."
-                    className="flex-1 bg-transparent text-sm outline-none" style={{ color: '#0F172A' }} />
-                </div>
-                {usuariosLoading ? (
-                  <div className="text-center py-12"><Clock size={24} className="mx-auto mb-2 animate-spin" style={{ color: '#0369A1' }} /><p className="text-sm" style={{ color: '#64748B' }}>Cargando residentes...</p></div>
-                ) : diarioUsuarios.length === 0 ? (
-                  <div className="text-center py-12 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-                    <BookOpen size={32} className="mx-auto mb-3" style={{ color: '#CBD5E1' }} />
-                    <p className="text-sm font-medium" style={{ color: '#475569' }}>No hay residentes que coincidan</p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {diarioUsuarios.map((u) => (
-                      <button key={u.id} type="button" onClick={() => setSelectedDiarioUsuario(u)}
-                        className="rounded-xl p-5 text-left transition-all hover:shadow-md cursor-pointer"
-                        style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-                        <div className="flex items-center gap-3">
-                          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><BookOpen size={20} style={{ color: '#0369A1' }} /></div>
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>{u.nombre} {u.apellidos ?? ''}</p>
-                            <p className="text-xs mt-1" style={{ color: '#64748B' }}>{u.identificacion || 'Sin identificación'}</p>
-                          </div>
-                          <ChevronRight size={16} style={{ color: '#CBD5E1' }} />
-                        </div>
-                        {u.centros && u.centros.length > 0 && <p className="text-xs mt-3" style={{ color: '#94A3B8' }}>{u.centros.map((c) => c.nombre).join(' · ')}</p>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="space-y-4">
-                <button onClick={() => setSelectedDiarioUsuario(null)}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-all"
-                  style={{ backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #E2E8F0' }}>
-                  <ChevronLeft size={14} /> Volver a residentes
-                </button>
-                <CrmDiarioModule usuarioId={selectedDiarioUsuario.id} usuarioNombre={`${selectedDiarioUsuario.nombre} ${selectedDiarioUsuario.apellidos ?? ''}`.trim()} />
-              </div>
-            )}
+            <div>
+              <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Diario</h2>
+              <p className="text-sm" style={{ color: '#64748B' }}>Anotaciones generales compartidas por fecha.</p>
+            </div>
+            <CrmDiarioModule />
           </div>
         )}
 

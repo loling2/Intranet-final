@@ -495,7 +495,7 @@ export default function CrmDiarioModule() {
         </div>
       )}
     </div>
-    <div className="hidden print:block p-8" style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}>
+    <div id="diario-general-print" className="hidden print:block p-8" style={{ color: '#0F172A', backgroundColor: '#FFFFFF' }}>
       <div className="mb-6" style={{ borderBottom: '2px solid #0F172A', paddingBottom: '16px' }}>
         <h1 className="text-2xl font-bold">Diario general</h1>
         <p className="mt-1 text-sm" style={{ color: '#475569' }}>

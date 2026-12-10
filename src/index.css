@@ -32,7 +32,9 @@ input:focus {
   #delivery-doc-print,
   #delivery-doc-print *,
   #delivery-doc-print-copy,
-  #delivery-doc-print-copy * {
+  #delivery-doc-print-copy *,
+  #diario-general-print,
+  #diario-general-print * {
     visibility: visible !important;
   }
   #delivery-doc-print {
@@ -45,6 +47,13 @@ input:focus {
     position: absolute;
     left: 0;
     top: 100%;
+    width: 100%;
+  }
+  #diario-general-print {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
     width: 100%;
   }
 }

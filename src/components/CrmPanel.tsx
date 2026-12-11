@@ -203,7 +203,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
       ? await supabase.from('usuarios_servicios').select('id, acronimo, identificacion, borrado_at').in('id', userIds)
       : { data: [] as { id: string; acronimo: string | null; identificacion: string | null; borrado_at: string | null }[] };
     const extras = Object.fromEntries(((residentExtras ?? []) as { id: string; acronimo: string | null; identificacion: string | null; borrado_at: string | null }[]).map((u) => [u.id, u]));
-    let centrosMap: Record<string, { id: string; nombre: string }[]> = {};
+    const centrosMap: Record<string, { id: string; nombre: string }[]> = {};
     if (userIds.length > 0) {
       const { data: asignaciones } = await supabase
         .from('usuarios_servicios_centros')

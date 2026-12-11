@@ -65,16 +65,35 @@ Deno.serve(async (req: Request) => {
     // Any authenticated employee can trigger this. It notifies the assigned
     // supervisor (or RRHH fallback) that a correction request was submitted.
     if (body.type === "correccion_solicitada") {
-      // Find the supervisor email for this employee
+      // Find the supervisor for this employee (id + email), mirroring the
+      // incidence-report recipient resolution so both use the same mailbox.
+      let supervisorId: string | null = null;
       let supervisorEmail: string | null = null;
       if (body.empleado_id) {
-        const { data: supEmail } = await supabaseAdmin
-          .rpc("get_empleado_supervisor_email", { p_empleado_id: body.empleado_id });
-        supervisorEmail = supEmail as string | null;
+        const { data: supRow } = await supabaseAdmin
+          .rpc("get_empleado_supervisores", { p_empleado_id: body.empleado_id });
+        const first = (supRow as { supervisor_id: string; email: string }[] | null)?.[0] ?? null;
+        supervisorId = first?.supervisor_id ?? null;
+        supervisorEmail = first?.email ?? null;
       }
 
+      // Prefer the editable "Correo de informe" for this responsable, then the
+      // global report email, then the profile email of the supervisor.
+      const settingsKeys: string[] = [];
+      if (supervisorId) settingsKeys.push(`incidence_report_sup_email_${supervisorId}`);
+      settingsKeys.push("incidence_report_email");
+      const { data: settings } = await supabaseAdmin
+        .from("ui_settings")
+        .select("key, value")
+        .in("key", settingsKeys);
+      const settingsMap = new Map((settings ?? []).map((s) => [s.key, s.value]));
+
+      let recipient = supervisorId
+        ? settingsMap.get(`incidence_report_sup_email_${supervisorId}`)?.trim() || supervisorEmail
+        : null;
+      if (!recipient) recipient = settingsMap.get("incidence_report_email")?.trim() || null;
+
       // If no supervisor, find the default RRHH notification email
-      let recipient = supervisorEmail;
       if (!recipient) {
         const { data: rrhhUser } = await supabaseAdmin
           .from("user_profiles")
@@ -91,14 +110,43 @@ Deno.serve(async (req: Request) => {
         return json({ ok: true, message: "No supervisor or RRHH to notify" });
       }
 
-      // Fetch the first active SMTP account
-      const { data: cuenta } = await supabaseAdmin
-        .from("email_cuentas")
-        .select("*")
-        .eq("activo", true)
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
+      // Sender account: responsable override → global report account → first active
+      const senderKeys: string[] = ["incidence_report_sender_cuenta_id"];
+      if (supervisorId) senderKeys.unshift(`incidence_report_sup_sender_cuenta_${supervisorId}`);
+      const { data: senderSettings } = await supabaseAdmin
+        .from("ui_settings")
+        .select("key, value")
+        .in("key", senderKeys);
+      const senderMap = new Map((senderSettings ?? []).map((s) => [s.key, s.value]));
+      const senderCuentaId = supervisorId
+        ? senderMap.get(`incidence_report_sup_sender_cuenta_${supervisorId}`)?.trim()
+          || senderMap.get("incidence_report_sender_cuenta_id")?.trim()
+        : senderMap.get("incidence_report_sender_cuenta_id")?.trim();
+
+      let cuenta: {
+        smtp_host: string; smtp_port: number; seguridad: string;
+        email: string; password: string;
+      } | null = null;
+      if (senderCuentaId) {
+        const { data: selected } = await supabaseAdmin
+          .from("email_cuentas")
+          .select("*")
+          .eq("id", senderCuentaId)
+          .eq("activo", true)
+          .maybeSingle();
+        cuenta = selected ?? null;
+      }
+      if (!cuenta) {
+        // Fetch the first active SMTP account
+        const { data: fallbackCuenta } = await supabaseAdmin
+          .from("email_cuentas")
+          .select("*")
+          .eq("activo", true)
+          .order("created_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        cuenta = fallbackCuenta ?? null;
+      }
 
       if (!cuenta) {
         return json({ ok: true, message: "No SMTP account configured" });

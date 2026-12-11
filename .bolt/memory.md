@@ -2,13 +2,12 @@
 
 ## Product intent & audience
 
-- Sistema de fichajes (control horario) y correcciones para **Gerontalia**, más módulo **CRM-Residencias** (expediente residencial completo, inspirado en Resiplus).
+- Sistema de fichajes (control horario) y correcciones para **Gerontalia** (nombre de ejemplo; el producto es genérico), más módulo **CRM-Residencias** (expediente residencial completo, inspirado en Resiplus).
 - Requisito clave: **todo con tablas nuevas**, sin reutilizar ni alterar las tablas CRM existentes.
 - Registro de perfiles de acceso como texto en el usuario; alta de perfil nuevo requiere tocar migración BD, selector de perfiles, conmutador de login, panel de destino y gestor de permisos.
 - **Derivación a urgencias**: botón rojo; registra derivación + descarga PDF imprimible. Dos modales: motivo → PIN (cualquier PIN activo de intranet). Trazabilidad con titular del PIN, fecha y hora.
 - **Diario general**: sin selector de residente; calendario a la izquierda, anotaciones del día a la derecha, puesto y centro detectados automáticamente, PIN obligatorio validado en servidor. Notas antiguas de residentes intactas (tabla separada).
 - **Logs** de expedientes (altas, cambios, eliminaciones), solo admin/RRHH.
-- **Restricción por centros** para supervisores/coordinadores, aplicada en servidor.
 - **Acceso al CRM por centro**: asignación automática solo al crear usuario (tabla `crm_usuario_centros`); después, manual desde Permisos → Empleados. Multicentro soportado.
 - **Alta de residentes**: identificación obligatoria y única, validada en servidor.
 - **Módulo Email (Admin → Ajustes)**: informe nocturno automático por responsable; incluye roles múltiples, no solo el rol principal.
@@ -39,10 +38,10 @@
 
 - Supabase con RLS en todas las tablas (4 políticas por tabla, verificada).
 - CRM-Residencias paralelo: 50 pestañas, 20 perfiles profesionales, ~260 permisos; gestor de permisos Ver/Crear/Editar/Borrar por perfil y pestaña, también en servidor.
+- **Correcciones de fichajes**: regla definitiva — cada **supervisor/coordinador solo ve y puede aprobar las peticiones de corrección de los empleados de sus centros asignados** (o asignados directos), aplicado en servidor. No existe autoaprobación: un supervisor no puede aprobar una petición que él mismo creó; esas las resuelve RRHH. La aprobación aplica y guarda el cambio de horario de forma atómica, registrando quién validó.
 - Derivaciones: tabla nueva con RLS; PIN validado en servidor; PDF en cliente.
-- Corrección de fichajes: aprobación atómica en servidor; reparación histórica idempotente aplicada.
 - **v1.0.22**: tarjetas del Diario con nombre de centro; compilación verificada.
-- **Posterior (v1.0.22+)**: orden descendente del Diario; **restauración de residentes borrados** (PIN y permisos en servidor, vuelta a Activos, log "Restaurado"); compilación completa verificada sin errores (solo avisos de tamaño de bundle preexistentes).
+- **Posterior (v1.0.22+)**: orden descendente del Diario; restauración de residentes borrados (PIN y permisos en servidor, log "Restaurado"); compilación completa verificada sin errores (solo avisos de tamaño de bundle preexistentes).
 - **v1.0.21 aprox.**: informe Email y vista de supervisor con roles múltiples (caso Miriam, Residencia Ciudad de Tacoronte).
 - **Fechas alta/baja**: cambio de fecha de baja solo vía función remota que valida PIN y rol gestor (usa `crm_es_gestor()`); retirados permisos residuales de `anon` sobre esa columna.
 - Edición de residentes no toca asignaciones de centro.
@@ -55,7 +54,8 @@
 
 ## Open questions & assumptions
 
-- **Pendiente que el usuario pruebe**: restauración de residentes borrados (enviar a Borrados y restaurar con PIN, verificar log "Restaurado"); nuevo orden descendente del Diario (e informe imprimible); tarjetas con nombre de centro; botones de tipo con contadores/filtros; Diario general (filtro de centros, calendario + anotaciones + detección de puesto/centro + PIN al guardar); pestaña Diario dentro de la ficha; editar residente y fecha de baja con PIN.
+- **Pendiente que el usuario pruebe**: con un supervisor (p. ej. Dolores, centro "Permanencia en el Hogar") aprobar una petición de un empleado de su centro (debe funcionar) y confirmar que no puede aprobar peticiones de otros centros ni las suyas propias (quedan para RRHH).
+- Pendiente: restauración de residentes borrados (PIN, log "Restaurado"); nuevo orden descendente del Diario; tarjetas con nombre de centro; botones de tipo con contadores; Diario general; editar residente y fecha de baja con PIN.
 - Pendiente: confirmar informe de Miriam en Admin → Ajustes → Email; revisar los 7 duplicados; probar multicentro desde Permisos y que cambios en RRHH no afecten al CRM.
 - Pendiente validar visualmente: navegación, derivación (PIN+PDF), Logs, alta/edición de residentes con DNI obligatorio.
 - Pendiente probar permisos por perfil y restricción de centros con supervisor/coordinador de centros distintos.

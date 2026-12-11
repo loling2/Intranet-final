@@ -223,6 +223,47 @@ function buildResumenes(fichajes: Fichaje[]): JornadaResumen[] {
   });
 }
 
+// Agrupa las jornadas de un mismo empleado y fecha en una sola fila,
+// sumando las horas. Solo se usa en la tabla "Resumen diario"; el resto
+// de vistas y exportaciones siguen usando las jornadas individuales.
+function agruparPorDia(resumenes: JornadaResumen[]): JornadaResumen[] {
+  const byDay = new Map<string, JornadaResumen>();
+  for (const r of resumenes) {
+    const key = `${r.empleado_id ?? r.nombre}|${r.fecha}`;
+    const cur = byDay.get(key);
+    if (!cur) { byDay.set(key, { ...r }); continue; }
+    const antes = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a.localeCompare(b) <= 0 ? a : b);
+    const despues = (a: string | null, b: string | null) => (a === null ? b : b === null ? a : a.localeCompare(b) >= 0 ? a : b);
+    cur.entrada = antes(cur.entrada, r.entrada);
+    cur.salida = despues(cur.salida, r.salida);
+    cur.entrada_original = cur.entrada_original ?? r.entrada_original;
+    cur.salida_original = cur.salida_original ?? r.salida_original;
+    cur.entrada_corregida = cur.entrada_corregida || r.entrada_corregida;
+    cur.salida_corregida = cur.salida_corregida || r.salida_corregida;
+    cur.motivo_correccion = cur.motivo_correccion ?? r.motivo_correccion;
+    cur.pausa_inicio = antes(cur.pausa_inicio, r.pausa_inicio);
+    cur.pausa_fin = despues(cur.pausa_fin, r.pausa_fin);
+    cur.permiso = antes(cur.permiso, r.permiso);
+    cur.permiso_fin = despues(cur.permiso_fin, r.permiso_fin);
+    cur.duracion_permiso = (cur.duracion_permiso ?? r.duracion_permiso) === null
+      ? null
+      : (cur.duracion_permiso ?? 0) + (r.duracion_permiso ?? 0);
+    cur.duracion_bruta = (cur.duracion_bruta ?? r.duracion_bruta) === null
+      ? null
+      : (cur.duracion_bruta ?? 0) + (r.duracion_bruta ?? 0);
+    cur.duracion_neta = (cur.duracion_neta ?? r.duracion_neta) === null
+      ? null
+      : (cur.duracion_neta ?? 0) + (r.duracion_neta ?? 0);
+    cur.dispositivo = cur.dispositivo ?? r.dispositivo;
+    cur.ubicacion = cur.ubicacion ?? r.ubicacion;
+    cur.es_nocturno = cur.es_nocturno || r.es_nocturno;
+  }
+  return [...byDay.values()].sort((a, b) => {
+    const d = b.fecha.localeCompare(a.fecha);
+    return d !== 0 ? d : a.nombre.localeCompare(b.nombre);
+  });
+}
+
 function localDateStr(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -1246,12 +1287,20 @@ export default function FichajesModule() {
     : allResumenes
   ), [allResumenes, showIncidentOnly, empleadoById]);
 
+  // Tabla "Resumen diario": una fila por empleado y día con las horas sumadas
+  const resumenesPorDia = useMemo(() => {
+    const agrupados = agruparPorDia(allResumenes);
+    return showIncidentOnly
+      ? agrupados.filter((r) => isIncident(r.duracion_neta, expectedMinutesFor(r.empleado_id)))
+      : agrupados;
+  }, [allResumenes, showIncidentOnly, empleadoById]);
+
   const tp = viewMode === 'eventos'
     ? calcTotalPages(filteredFichajes.length, 25)
-    : calcTotalPages(resumenes.length, 25);
+    : calcTotalPages(resumenesPorDia.length, 25);
   const safePage = Math.min(page, tp);
   const pagedEventos = paginate(filteredFichajes, safePage, 25);
-  const pagedResumenes = paginate(resumenes, safePage, 25);
+  const pagedResumenes = paginate(resumenesPorDia, safePage, 25);
 
   const totalDuracion = resumenes.reduce((acc, r) => acc + (r.duracion_neta ?? 0), 0);
   const incidentCount = resumenes.filter((r) => isIncident(r.duracion_neta, expectedMinutesFor(r.empleado_id))).length;
@@ -1693,7 +1742,7 @@ export default function FichajesModule() {
                 </table>
               </div>
             )}
-            <Pagination page={safePage} totalPages={tp} totalItems={resumenes.length} pageSize={25} onPage={setPage} />
+            <Pagination page={safePage} totalPages={tp} totalItems={resumenesPorDia.length} pageSize={25} onPage={setPage} />
           </>
 
         ) : (

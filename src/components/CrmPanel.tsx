@@ -4,7 +4,7 @@ import {
   Users, Calendar, BookOpen, Plus, X, Search, Building2, ChevronLeft, ChevronRight,
   LogOut, KeyRound, Clock, AlertCircle, User, Phone, Mail, FileText,
   AlertTriangle, BarChart3, ClipboardList, Pill, Trash2,
-  ToggleLeft, ToggleRight, ScrollText,
+  ToggleLeft, ToggleRight, ScrollText, RotateCcw,
 } from 'lucide-react';
 import ChangePasswordModal from './ChangePasswordModal';
 import SocietySwitcher from '../SocietySwitcher';
@@ -126,6 +126,11 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [deletePin, setDeletePin] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleteSaving, setDeleteSaving] = useState(false);
+  const [restoreCandidate, setRestoreCandidate] = useState<UsuarioServicio | null>(null);
+  const [showRestorePin, setShowRestorePin] = useState(false);
+  const [restorePin, setRestorePin] = useState('');
+  const [restoreError, setRestoreError] = useState('');
+  const [restoreSaving, setRestoreSaving] = useState(false);
   const [residentPage, setResidentPage] = useState(1);
 
   // Calendario
@@ -351,6 +356,47 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
       await loadUsuarios();
     }
     setDeleteSaving(false);
+  };
+
+  const requestRestore = (usuario: UsuarioServicio) => {
+    if (!canManageResidents || !usuario.borrado_at || residentActionId) return;
+    setRestoreCandidate(usuario);
+    setRestorePin('');
+    setRestoreError('');
+    setShowRestorePin(true);
+  };
+
+  const getRestoreError = (message: string): string => {
+    if (message.includes('PIN_REQUIRED')) return 'Introduce tu PIN para continuar.';
+    if (message.includes('PIN_INVALID')) return 'El PIN no es válido para tu usuario.';
+    if (message.includes('NOT_AUTHORIZED')) return 'No tienes permiso para realizar esta acción.';
+    if (message.includes('RESIDENT_NOT_DELETED')) return 'Este residente ya no está en la papelera.';
+    if (message.includes('RESIDENT_NOT_VISIBLE')) return 'No puedes gestionar este residente.';
+    return 'No se pudo restaurar el residente.';
+  };
+
+  const handleRestoreResident = async () => {
+    if (!restoreCandidate || !restorePin.trim()) {
+      setRestoreError('Introduce tu PIN para continuar.');
+      return;
+    }
+    setRestoreSaving(true);
+    setRestoreError('');
+    const { error } = await supabase.rpc('crm_restaurar_residente', {
+      p_residente_id: restoreCandidate.id,
+      p_pin: restorePin.trim(),
+    });
+    if (error) {
+      console.error('CRM resident restoration failed', error);
+      setRestoreError(getRestoreError(error.message ?? ''));
+    } else {
+      setShowRestorePin(false);
+      setRestoreCandidate(null);
+      setRestorePin('');
+      setSelectedUsuario((current) => current?.id === restoreCandidate.id ? null : current);
+      await loadUsuarios();
+    }
+    setRestoreSaving(false);
   };
 
   const year = calendarDate.getFullYear();
@@ -601,7 +647,12 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                             </div>
                           </div>
                           <div className="flex items-center gap-1 flex-shrink-0">
-                            {canManageResidents && !u.borrado_at && (
+                            {canManageResidents && u.borrado_at ? (
+                              <button type="button" title="Restaurar residente" aria-label="Restaurar residente"
+                                onClick={(event) => { event.stopPropagation(); requestRestore(u); }} className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors hover:bg-emerald-50">
+                                <RotateCcw size={14} style={{ color: '#047857' }} /><span style={{ color: '#047857' }}>Restaurar</span>
+                              </button>
+                            ) : canManageResidents && !u.borrado_at && (
                               <>
                                 <button type="button" title={u.activo ? 'Marcar como inactivo' : 'Marcar como activo'} aria-label={u.activo ? 'Marcar como inactivo' : 'Marcar como activo'} disabled={residentActionId === u.id}
                                   onClick={(event) => { event.stopPropagation(); handleToggleActivo(u); }} className="p-1.5 rounded-lg cursor-pointer transition-colors disabled:opacity-50 hover:bg-slate-100">
@@ -678,6 +729,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                 canManageResident={canManageResidents}
                 onToggleActivo={() => handleToggleActivo(selectedUsuario)}
                 onDelete={() => requestDelete(selectedUsuario)}
+                onRestore={() => requestRestore(selectedUsuario)}
               />
               </div>
             )}
@@ -749,6 +801,24 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                   <div className="flex justify-end gap-2 mt-6">
                     <button onClick={() => { setShowDeletePin(false); setDeleteCandidate(null); setDeletePin(''); }} disabled={deleteSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
                     <button onClick={handleDeleteResident} disabled={deleteSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}><Trash2 size={14} /> {deleteSaving ? 'Borrando...' : 'Borrar residente'}</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {showRestorePin && restoreCandidate && (
+              <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.48)', backdropFilter: 'blur(3px)' }}>
+                <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+                  <div className="flex items-start gap-3 mb-5">
+                    <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#ECFDF5' }}><RotateCcw size={18} style={{ color: '#047857' }} /></div>
+                    <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Restaurar residente</h3><p className="text-sm mt-1" style={{ color: '#475569' }}>Introduce tu PIN para volver a poner a {restoreCandidate.nombre} en activos. Esta acción quedará registrada.</p></div>
+                  </div>
+                  <label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de seguridad</label>
+                  <input autoFocus type="password" inputMode="numeric" maxLength={12} value={restorePin} onChange={(event) => setRestorePin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') handleRestoreResident(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
+                  {restoreError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{restoreError}</p>}
+                  <div className="flex justify-end gap-2 mt-6">
+                    <button onClick={() => { setShowRestorePin(false); setRestoreCandidate(null); setRestorePin(''); setRestoreError(''); }} disabled={restoreSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+                    <button onClick={handleRestoreResident} disabled={restoreSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><RotateCcw size={14} /> {restoreSaving ? 'Restaurando...' : 'Restaurar residente'}</button>
                   </div>
                 </div>
               </div>

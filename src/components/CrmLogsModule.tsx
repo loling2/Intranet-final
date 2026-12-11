@@ -21,13 +21,15 @@ function formatDate(value: string): string {
 }
 
 function eventLabel(evento: string): string {
-  return evento === 'residente_deleted' ? 'Borrado' : 'Cambio de estado';
+  if (evento === 'residente_deleted') return 'Borrado';
+  if (evento === 'residente_restored') return 'Restaurado';
+  return 'Cambio de estado';
 }
 
 function eventStyle(evento: string): { backgroundColor: string; color: string } {
-  return evento === 'residente_deleted'
-    ? { backgroundColor: '#FEF2F2', color: '#B91C1C' }
-    : { backgroundColor: '#EFF6FF', color: '#0369A1' };
+  if (evento === 'residente_deleted') return { backgroundColor: '#FEF2F2', color: '#B91C1C' };
+  if (evento === 'residente_restored') return { backgroundColor: '#ECFDF5', color: '#047857' };
+  return { backgroundColor: '#EFF6FF', color: '#0369A1' };
 }
 
 export default function CrmLogsModule() {

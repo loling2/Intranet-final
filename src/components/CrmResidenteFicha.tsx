@@ -59,6 +59,7 @@ interface Props {
   canManageResident?: boolean;
   onToggleActivo?: () => void;
   onDelete?: () => void;
+  onRestore?: () => void;
 }
 
 type DetailTab = 'info' | 'contactos' | 'cuentas' | 'medico' | 'tratamiento' | 'calendario' | 'documentos' | 'seguimiento' | 'llamadas' | 'abvd' | 'inc_sanitarias' | 'pautas' | 'pai' | 'sesiones';
@@ -548,7 +549,12 @@ export default function CrmResidenteFicha(props: Props) {
             <div className="flex items-center gap-2">
               <span className="text-xs px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: usuario.borrado_at ? '#FEF2F2' : usuario.activo ? '#F0FDF4' : '#FFF7ED', color: usuario.borrado_at ? '#DC2626' : usuario.activo ? '#16A34A' : '#C2410C' }}>{usuario.borrado_at ? 'Borrado' : usuario.activo ? 'Activo' : 'Inactivo'}</span>
               {usuario.centros && usuario.centros.map((c) => <span key={c.id} className="text-xs px-2 py-0.5 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>{c.nombre}</span>)}
-              {props.canManageResident && !usuario.borrado_at && (
+              {props.canManageResident && usuario.borrado_at ? (
+                <button type="button" title="Restaurar residente" onClick={props.onRestore}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors hover:bg-emerald-50">
+                  <ToggleRight size={16} style={{ color: '#047857' }} /><span style={{ color: '#047857' }}>Restaurar</span>
+                </button>
+              ) : props.canManageResident && !usuario.borrado_at && (
                 <>
                   <button type="button" title={usuario.activo ? 'Marcar como inactivo' : 'Marcar como activo'} disabled={props.onToggleActivo === undefined}
                     onClick={props.onToggleActivo}

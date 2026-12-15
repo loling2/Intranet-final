@@ -185,8 +185,19 @@ function mergeCorreccionesIntoFichajes(fichajes: Fichaje[], correcciones: Correc
   return result;
 }
 
-function canRequestCorrection(jornada: JornadaResumen, expectedMinutes: number = DEFAULT_DAILY_HOURS * 60): boolean {
-  return incidentType(jornada.duracion_neta, expectedMinutes) !== null || jornada.entrada === null || jornada.salida === null;
+function getTodayDate(): string {
+  const today = new Date();
+  const month = String(today.getMonth() + 1).padStart(2, '0');
+  const day = String(today.getDate()).padStart(2, '0');
+  return `${today.getFullYear()}-${month}-${day}`;
+}
+
+function isIncompleteJornada(jornada: JornadaResumen): boolean {
+  return jornada.entrada === null || jornada.salida === null;
+}
+
+function canRequestCorrection(jornada: JornadaResumen, todayDate: string = getTodayDate()): boolean {
+  return !isIncompleteJornada(jornada) || jornada.fecha < todayDate;
 }
 
 function buildResumenes(fichajes: Fichaje[]): JornadaResumen[] {
@@ -1086,7 +1097,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                   const groupIncidences = grupo.jornadas.map((jornada) => incidentType(jornada.duracion_neta, expectedMinutes)).filter(Boolean);
                   const groupInc = groupIncidences.includes('excess') ? 'excess' : groupIncidences.includes('deficit') ? 'deficit' : null;
                   const corrForDate = correcciones.filter((c) => c.fecha === grupo.fecha);
-                  const correctionTargetJornada = grupo.jornadas.find((jornada) => canRequestCorrection(jornada, expectedMinutes)) ?? first;
+                  const correctionTargetJornada = grupo.jornadas.find((jornada) => canRequestCorrection(jornada)) ?? first;
                   const ausenciaAprobada = corrForDate.find((c) => c.estado === 'aprobada' && c.clasificacion_ausencia && c.clasificacion_ausencia !== 'no_fichado');
                   const ausenciaLabel = ausenciaAprobada?.clasificacion_ausencia === 'dia_libre' ? 'Día libre' : ausenciaAprobada?.clasificacion_ausencia === 'dia_compensado' ? 'Compensatorio' : ausenciaAprobada?.clasificacion_ausencia === 'festivo' ? 'Festivo' : ausenciaAprobada?.clasificacion_ausencia === 'asuntos_propios' ? 'Permiso' : null;
                   const toggleDate = () => setExpandedDates((current) => {
@@ -1108,7 +1119,9 @@ export default function MisFichajesView({ theme, userId }: Props) {
                     const activeCorrecciones = jornadaCorrecciones.filter((c) => c.estado === 'aprobada' || c.estado === 'pendiente');
                     if (activeCorrecciones.some((c) => c.estado === 'aprobada')) return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#F0FDF4', color: '#16A34A', border: '1px solid #BBF7D0' }}><CheckCircle2 size={11} /> Resuelta</span>;
                     if (activeCorrecciones.some((c) => c.estado === 'pendiente')) return <span className="text-xs font-medium" style={{ color: '#D97706' }}>Petición enviada</span>;
-                    if (!canRequestCorrection(jornada, expectedMinutes)) return <span className="text-xs" style={{ color: theme.textSecondary }}>—</span>;
+                    if (!canRequestCorrection(jornada)) {
+                      return <span className="text-xs" style={{ color: theme.textSecondary }}>{isIncompleteJornada(jornada) && jornada.fecha >= getTodayDate() ? 'Disponible mañana' : '—'}</span>;
+                    }
                     return <button onClick={() => setCorrectionTarget(jornada)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-150 hover:opacity-80" style={{ backgroundColor: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' }}><AlertTriangle size={11} /> Corregir</button>;
                   };
                   return (

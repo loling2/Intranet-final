@@ -37,6 +37,9 @@ const TIPO_OPTIONS = [
   { value: 'Enfermería', label: 'Enfermería' },
 ] as const;
 
+type TipoAnotacion = Exclude<(typeof TIPO_OPTIONS)[number]['value'], ''>;
+const TIPOS_ANOTACION: TipoAnotacion[] = ['Varios', 'Comportamiento', 'Actividad interna', 'Actividad externa', 'Enfermería'];
+
 function formatISO(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -55,7 +58,13 @@ export default function CrmDiarioModule() {
   const [calDate, setCalDate] = useState(new Date());
   const [diaSeleccionado, setDiaSeleccionado] = useState(formatISO(new Date()));
   const [showForm, setShowForm] = useState(false);
-  const [contenido, setContenido] = useState('');
+  const [contenidosPorTipo, setContenidosPorTipo] = useState<Record<TipoAnotacion, string>>({
+    Varios: '',
+    Comportamiento: '',
+    'Actividad interna': '',
+    'Actividad externa': '',
+    Enfermería: '',
+  });
   const [miPuesto, setMiPuesto] = useState('');
   const [formError, setFormError] = useState('');
   const [showPinModal, setShowPinModal] = useState(false);
@@ -67,7 +76,7 @@ export default function CrmDiarioModule() {
   const [filtroCentro, setFiltroCentro] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('');
   const [centroElegido, setCentroElegido] = useState('');
-  const [tipoElegido, setTipoElegido] = useState('Varios');
+  const [tipoElegido, setTipoElegido] = useState<TipoAnotacion>('Varios');
   const [firmas, setFirmas] = useState<NotaFirma[]>([]);
   const [signingNotaId, setSigningNotaId] = useState<string | null>(null);
 
@@ -223,24 +232,31 @@ export default function CrmDiarioModule() {
   };
 
   function openForm(): void {
-    setContenido('');
+    setContenidosPorTipo({
+      Varios: '',
+      Comportamiento: '',
+      'Actividad interna': '',
+      'Actividad externa': '',
+      Enfermería: '',
+    });
     setCentroElegido('');
     setTipoElegido('Varios');
     setFormError('');
     setShowForm(true);
   }
 
+  function actualizarContenido(tipo: TipoAnotacion, valor: string): void {
+    setContenidosPorTipo((prev) => ({ ...prev, [tipo]: valor }));
+  }
+
   function requestSave(): void {
-    if (!contenido.trim()) {
-      setFormError('Escribe el contenido de la anotación.');
+    const tiposConContenido = TIPOS_ANOTACION.filter((tipo) => contenidosPorTipo[tipo].trim());
+    if (tiposConContenido.length === 0) {
+      setFormError('Escribe al menos una anotación.');
       return;
     }
     if (!centroParaGuardar) {
-      setFormError('Selecciona el centro donde guardar la anotación.');
-      return;
-    }
-    if (!tipoElegido) {
-      setFormError('Selecciona el tipo de anotación.');
+      setFormError('Selecciona el centro donde guardar las anotaciones.');
       return;
     }
     setFormError('');
@@ -308,12 +324,14 @@ export default function CrmDiarioModule() {
       return;
     }
 
-    const { data, error } = await supabase.rpc('crm_crear_nota_diario_generico', {
+    const tiposParaGuardar = TIPOS_ANOTACION.filter((tipo) => contenidosPorTipo[tipo].trim());
+    const contenidosParaGuardar = tiposParaGuardar.map((tipo) => contenidosPorTipo[tipo].trim());
+    const { data, error } = await supabase.rpc('crm_crear_notas_diario_generico', {
       p_fecha: diaSeleccionado,
-      p_contenido: contenido.trim(),
       p_pin: pin.trim(),
       p_centro_id: centroParaGuardar,
-      p_tipo: tipoElegido,
+      p_tipos: tiposParaGuardar,
+      p_contenidos: contenidosParaGuardar,
     });
     const result = (data as { success: boolean; error_code: string | null }[] | null)?.[0] ?? null;
 
@@ -328,11 +346,18 @@ export default function CrmDiarioModule() {
     setShowForm(false);
     setSigningNotaId(null);
     setPin('');
-    setContenido('');
+    setContenidosPorTipo({
+      Varios: '',
+      Comportamiento: '',
+      'Actividad interna': '',
+      'Actividad externa': '',
+      Enfermería: '',
+    });
     setPinSaving(false);
     await load();
   }
 
+  const cantidadParaGuardar = TIPOS_ANOTACION.filter((tipo) => contenidosPorTipo[tipo].trim()).length;
   const cardStyle = { backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' } as const;
   const inputStyle = { border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' } as const;
 
@@ -494,14 +519,15 @@ export default function CrmDiarioModule() {
                         key={option.value}
                         type="button"
                         aria-pressed={isSelected}
-                        onClick={() => setTipoElegido(option.value)}
+                        onClick={() => setTipoElegido(option.value as TipoAnotacion)}
                         className="px-3 py-2 rounded-lg text-xs font-medium text-left cursor-pointer transition-colors"
                         style={{
                           backgroundColor: isSelected ? '#15803D' : '#F8FAFC',
                           color: isSelected ? '#FFFFFF' : '#475569',
                           border: isSelected ? '1px solid #15803D' : '1px solid #E2E8F0',
                         }}>
-                        {option.label}
+                        <span>{option.label}</span>
+                        {contenidosPorTipo[option.value as TipoAnotacion]?.trim() && <span className="text-[10px] font-semibold" style={{ color: isSelected ? '#DCFCE7' : '#15803D' }}>Con texto</span>}
                       </button>
                     );
                   })}
@@ -531,14 +557,14 @@ export default function CrmDiarioModule() {
               )}
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Anotación *</label>
-                <textarea value={contenido} onChange={(event) => setContenido(event.target.value)} rows={4} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={inputStyle} placeholder="Escribe la anotación del día..." />
+                <textarea value={contenidosPorTipo[tipoElegido]} onChange={(event) => actualizarContenido(tipoElegido, event.target.value)} rows={4} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={inputStyle} placeholder={`Escribe la anotación de ${tipoElegido.toLowerCase()}...`} />
               </div>
               {formError && <p className="text-xs" style={{ color: '#DC2626' }}>{formError}</p>}
               <div className="flex gap-2">
                 <button onClick={requestSave} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>Continuar</button>
                 <button onClick={() => setShowForm(false)} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-100" style={{ color: '#64748B' }}>Cancelar</button>
               </div>
-              <p className="text-xs" style={{ color: '#94A3B8' }}>Para guardar se pedirá tu PIN de seguridad.</p>
+              <p className="text-xs" style={{ color: '#94A3B8' }}>{cantidadParaGuardar > 0 ? `${cantidadParaGuardar} tipo${cantidadParaGuardar !== 1 ? 's' : ''} preparado${cantidadParaGuardar !== 1 ? 's' : ''}. ` : ''}Al guardar se pedirá una sola vez tu PIN de seguridad.</p>
             </div>
           </div>
         </div>
@@ -549,14 +575,14 @@ export default function CrmDiarioModule() {
           <div className="w-full max-w-md rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
             <div className="flex items-start gap-3 mb-5">
               <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#FFF7ED' }}><KeyRound size={18} style={{ color: '#C2410C' }} /></div>
-              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar con PIN</h3><p className="text-sm mt-1" style={{ color: '#475569' }}>{signingNotaId ? 'Introduce el PIN de la persona que firma para añadirla a la anotación.' : `Introduce tu PIN para guardar la anotación del ${formatDisplay(diaSeleccionado)}.`}</p></div>
+              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar con PIN</h3><p className="text-sm mt-1" style={{ color: '#475569' }}>{signingNotaId ? 'Introduce el PIN de la persona que firma para añadirla a la anotación.' : `Introduce tu PIN para guardar ${cantidadParaGuardar > 1 ? `${cantidadParaGuardar} anotaciones` : 'la anotación'} del ${formatDisplay(diaSeleccionado)}.`}</p></div>
             </div>
             <label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de seguridad</label>
             <input autoFocus type="password" inputMode="numeric" maxLength={12} value={pin} onChange={(event) => setPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') confirmSaveWithPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
             {pinError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{pinError}</p>}
             <div className="flex justify-end gap-2 mt-6">
               <button onClick={() => { setShowPinModal(false); setSigningNotaId(null); setPin(''); setPinError(''); }} disabled={pinSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
-              <button onClick={confirmSaveWithPin} disabled={pinSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}><KeyRound size={14} /> {pinSaving ? 'Guardando...' : signingNotaId ? 'Añadir firma' : 'Guardar anotación'}</button>
+              <button onClick={confirmSaveWithPin} disabled={pinSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}><KeyRound size={14} /> {pinSaving ? 'Guardando...' : signingNotaId ? 'Añadir firma' : cantidadParaGuardar > 1 ? 'Guardar anotaciones' : 'Guardar anotación'}</button>
             </div>
           </div>
         </div>

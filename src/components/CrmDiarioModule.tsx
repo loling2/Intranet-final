@@ -34,6 +34,7 @@ const TIPO_OPTIONS = [
   { value: 'Comportamiento', label: 'Comportamiento' },
   { value: 'Actividad interna', label: 'Actividad interna' },
   { value: 'Actividad externa', label: 'Actividad externa' },
+  { value: 'Enfermería', label: 'Enfermería' },
 ] as const;
 
 function formatISO(date: Date): string {

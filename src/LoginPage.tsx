@@ -1298,6 +1298,7 @@ interface SessionState {
   societyId: string | null;
   view: AppView;
   activeSocietyId: string | null;
+  canResidencias: boolean;
 }
 
 export default function LoginPage() {
@@ -1517,6 +1518,25 @@ export default function LoginPage() {
         } catch { /* fallback to profile society */ }
       }
 
+      // Step 5.5: CRM-Residencias solo para quien tenga el centro Residencia
+      // Tacoronte asignado o el perfil activado a mano (Admin/RRHH siempre)
+      const RESIDENCIAS_CENTRO_ID = '4209d3cb-e503-4865-9ed5-5452d73e273c';
+      let canResidencias = resolvedRoles.some((r) => r === 'admin' || r === 'rrhh' || r === 'rrhh_gerontalia' || r === 'crm_residencias');
+      if (!canResidencias) {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user?.id) {
+            const { data: centrosUsuario } = await supabase
+              .from('crm_usuario_centros')
+              .select('centro_id')
+              .eq('user_id', user.id);
+            canResidencias = (centrosUsuario ?? []).some((c) => c.centro_id === RESIDENCIAS_CENTRO_ID);
+          }
+        } catch (centrosErr) {
+          console.warn('No se pudieron comprobar los centros del usuario:', centrosErr);
+        }
+      }
+
       // Step 6: Determine view — pick the first non-employee role for initial panel
       const GERONTALIA_ID = '6632d8d1-c4e7-4540-aab7-515b9d7913f7';
       let initialView: AppView = 'dashboard';
@@ -1560,6 +1580,7 @@ export default function LoginPage() {
         societyId: resolvedSocietyId,
         view: initialView,
         activeSocietyId: resolvedSocietyId,
+        canResidencias,
       });
 
     } catch (err) {
@@ -1646,7 +1667,7 @@ export default function LoginPage() {
     if (sessionRoles.includes('calidad')) profileOptions.push({ label: 'Protocolos', view: 'calidad', icon: CheckCircle2, color: '#0369A1' });
     if (sessionRoles.includes('formacion')) profileOptions.push({ label: 'Formacion', view: 'formacion', icon: ClipboardCheck, color: '#0D9488' });
     profileOptions.push({ label: 'CRM', view: 'crm', icon: Users, color: '#0369A1' });
-    profileOptions.push({ label: 'CRM-Residencias', view: 'crm_residencias', icon: Building2, color: '#047857' });
+    if (session.canResidencias) profileOptions.push({ label: 'CRM-Residencias', view: 'crm_residencias', icon: Building2, color: '#047857' });
     profileOptions.push({ label: 'Empleado', view: 'dashboard', icon: Users, color: '#16A34A' });
 
     if (session.view === 'prevencion') {
@@ -1779,7 +1800,7 @@ export default function LoginPage() {
       );
     }
 
-    if (session.view === 'crm_residencias') {
+    if (session.view === 'crm_residencias' && session.canResidencias) {
       return (
         <AuthProvider>
           <SocietyProvider defaultSocietyId={session.activeSocietyId ?? undefined} lockedSocietyId={lockedSocietyId}>

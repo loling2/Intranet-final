@@ -250,7 +250,7 @@ export default function CrmDiarioModule() {
 
   function mapPinError(code: string): string {
     if (code === 'PIN_REQUIRED') return 'Introduce tu PIN para guardar la anotación.';
-    if (code === 'PIN_INVALID') return 'El PIN no es válido para tu usuario.';
+    if (code === 'PIN_INVALID') return 'El PIN no corresponde a ninguna persona activa.';
     if (code === 'NOT_AUTHORIZED') return 'No tienes permiso para realizar esta acción.';
     if (code === 'CONTENIDO_REQUIRED') return 'Escribe el contenido de la anotación.';
     if (code === 'FECHA_REQUIRED') return 'Selecciona una fecha para la anotación.';

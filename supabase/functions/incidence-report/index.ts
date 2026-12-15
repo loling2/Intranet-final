@@ -490,7 +490,7 @@ Deno.serve(async (req: Request) => {
       expectedById.set(e.id, mins);
       allActiveEmpleados.set(e.id, { id: e.id, nombre: e.nombre, centro_trabajo: e.centro_trabajo });
     }
-    const TOLERANCE = 10;
+    const TOLERANCE = 20;
     const expectedFor = (empId: string | null, nombre: string): number => {
       if (empId && expectedById.has(empId)) return expectedById.get(empId)!;
       const n = nombre.trim().toUpperCase();

@@ -1108,7 +1108,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                     const activeCorrecciones = jornadaCorrecciones.filter((c) => c.estado === 'aprobada' || c.estado === 'pendiente');
                     if (activeCorrecciones.some((c) => c.estado === 'aprobada')) return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: '#F0FDF4', color: '#16A34A', border: '1px solid #BBF7D0' }}><CheckCircle2 size={11} /> Resuelta</span>;
                     if (activeCorrecciones.some((c) => c.estado === 'pendiente')) return <span className="text-xs font-medium" style={{ color: '#D97706' }}>Petición enviada</span>;
-                    if (!canRequestCorrection(jornada)) return <span className="text-xs" style={{ color: theme.textSecondary }}>—</span>;
+                    if (!canRequestCorrection(jornada, expectedMinutes)) return <span className="text-xs" style={{ color: theme.textSecondary }}>—</span>;
                     return <button onClick={() => setCorrectionTarget(jornada)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-150 hover:opacity-80" style={{ backgroundColor: '#FFFBEB', color: '#D97706', border: '1px solid #FDE68A' }}><AlertTriangle size={11} /> Corregir</button>;
                   };
                   return (

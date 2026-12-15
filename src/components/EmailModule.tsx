@@ -1693,7 +1693,7 @@ function IncidenciasSection() {
       </div>
 
       <div className="rounded-xl px-4 py-3 mt-4 text-xs" style={{ backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' }}>
-        <strong>Criterios del informe:</strong> Déficit: menos de las horas diarias del empleado (−10 min tolerancia). Exceso: más de las horas diarias (+10 min tolerancia). Sin salida: empleado con entrada pero sin salida registrada (se cierra automáticamente a las 23:59:59). No ha fichado: empleado activo con centro asignado que no registró ningún fichaje. El cierre automático se ejecuta cada día a las 23:55.
+        <strong>Criterios del informe:</strong> Déficit: menos de las horas diarias del empleado (−20 min tolerancia). Exceso: más de las horas diarias (+20 min tolerancia). Sin salida: empleado con entrada pero sin salida registrada (se cierra automáticamente a las 23:59:59). No ha fichado: empleado activo con centro asignado que no registró ningún fichaje. El cierre automático se ejecuta cada día a las 23:55.
       </div>
 
       {supMsg && (

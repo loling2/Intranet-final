@@ -80,8 +80,8 @@ interface VehicleLogEntry {
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
-const NORMAL_HOURS_MIN = 6 * 60;
-const NORMAL_HOURS_MAX = 8 * 60;
+const DEFAULT_DAILY_HOURS = 8;
+const TOLERANCE_MIN = 20;
 const MAX_RANGE_DAYS = 30; // 1 month
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -106,15 +106,15 @@ function formatDuration(minutes: number | null) {
   return `${h}h ${m}m`;
 }
 
-function isIncident(minutes: number | null) {
+function isIncident(minutes: number | null, expectedMinutes: number = DEFAULT_DAILY_HOURS * 60): boolean {
   if (minutes === null) return false;
-  return minutes > NORMAL_HOURS_MAX || minutes < NORMAL_HOURS_MIN;
+  return minutes > expectedMinutes + TOLERANCE_MIN || minutes < expectedMinutes - TOLERANCE_MIN;
 }
 
-function incidentType(minutes: number | null): 'excess' | 'deficit' | null {
+function incidentType(minutes: number | null, expectedMinutes: number = DEFAULT_DAILY_HOURS * 60): 'excess' | 'deficit' | null {
   if (minutes === null) return null;
-  if (minutes > NORMAL_HOURS_MAX) return 'excess';
-  if (minutes < NORMAL_HOURS_MIN) return 'deficit';
+  if (minutes > expectedMinutes + TOLERANCE_MIN) return 'excess';
+  if (minutes < expectedMinutes - TOLERANCE_MIN) return 'deficit';
   return null;
 }
 
@@ -185,8 +185,8 @@ function mergeCorreccionesIntoFichajes(fichajes: Fichaje[], correcciones: Correc
   return result;
 }
 
-function canRequestCorrection(jornada: JornadaResumen): boolean {
-  return incidentType(jornada.duracion_neta) !== null || jornada.entrada === null || jornada.salida === null;
+function canRequestCorrection(jornada: JornadaResumen, expectedMinutes: number = DEFAULT_DAILY_HOURS * 60): boolean {
+  return incidentType(jornada.duracion_neta, expectedMinutes) !== null || jornada.entrada === null || jornada.salida === null;
 }
 
 function buildResumenes(fichajes: Fichaje[]): JornadaResumen[] {
@@ -320,6 +320,7 @@ function exportPDF(
   nombreEmpleado: string,
   desde: string,
   hasta: string,
+  expectedMinutes: number = DEFAULT_DAILY_HOURS * 60,
 ) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -393,7 +394,7 @@ function exportPDF(
     if (y === 50) drawTableHeader();
     doc.setFillColor(index % 2 === 0 ? 248 : 241, index % 2 === 0 ? 250 : 245, index % 2 === 0 ? 252 : 249);
     doc.rect(margin, y, contentWidth, rowHeight, 'F');
-    const inc = incidentType(r.duracion_neta);
+    const inc = incidentType(r.duracion_neta, expectedMinutes);
     const incidentLabel = inc === 'excess' ? 'Exceso' : inc === 'deficit' ? 'Déficit' : 'Normal';
     const status = r.entrada_corregida || r.salida_corregida ? 'Corregido' : 'Registrado';
     const values = [formatPdfDate(r.fecha), formatTime(r.entrada), formatTime(r.salida), formatDuration(r.duracion_neta), incidentLabel, status];    let x = margin + 3;
@@ -763,6 +764,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
   const [vehicleLogs, setVehicleLogs] = useState<VehicleLogEntry[]>([]);
   const [viewMode, setViewMode] = useState<'asistencia' | 'vehiculos'>('asistencia');
   const [empleadoSociedadId, setEmpleadoSociedadId] = useState<string | null>(null);
+  const [horasDiarias, setHorasDiarias] = useState(DEFAULT_DAILY_HOURS);
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
   const [correccionPage, setCorreccionPage] = useState(0);
   const CORRECCIONES_PER_PAGE = 5;
@@ -794,12 +796,13 @@ export default function MisFichajesView({ theme, userId }: Props) {
       // Also try empleados for the name fallback
       const { data: emp } = await supabase
         .from('empleados')
-        .select('id, nombre, id_sociedad')
+        .select('id, nombre, id_sociedad, horas_diarias')
         .eq('user_id', userId)
         .maybeSingle();
 
       setNombreEmpleado(resolvedNombre || emp?.nombre || '');
       setEmpleadoSociedadId(emp?.id_sociedad ?? null);
+      setHorasDiarias(emp?.horas_diarias != null && Number.isFinite(emp.horas_diarias) && emp.horas_diarias > 0 ? emp.horas_diarias : DEFAULT_DAILY_HOURS);
 
       // Load fichajes — filter by empleado_id (more reliable than nombre_empleado which can differ between user_profiles and empleados)
       const fichajeEmpleadoId = emp?.id ?? null;
@@ -905,9 +908,10 @@ export default function MisFichajesView({ theme, userId }: Props) {
   })();
 
   const resumenes = [...resumenesBase, ...missingDays].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const expectedMinutes = Math.round(horasDiarias * 60);
   const gruposPorDia = groupResumenesByDate(resumenes);
   const totalHoras = resumenesBase.reduce((acc, r) => acc + (r.duracion_neta ?? 0), 0);
-  const incidentCount = resumenesBase.filter((r) => isIncident(r.duracion_neta)).length;
+  const incidentCount = resumenesBase.filter((r) => isIncident(r.duracion_neta, expectedMinutes)).length;
   const pendientesCount = correcciones.filter((c) => c.estado === 'pendiente').length;
 
   // Correcciones for the selected date range
@@ -926,7 +930,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
 
   const handleExportPDF = () => {
     if (!rangeValid || resumenes.length === 0) return;
-    exportPDF(resumenes, correccionesInRange, nombreEmpleado || 'Empleado', desde, hasta);
+    exportPDF(resumenes, correccionesInRange, nombreEmpleado || 'Empleado', desde, hasta, expectedMinutes);
   };
 
   return (
@@ -941,7 +945,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
             <h3 className="text-lg font-bold" style={{ color: theme.textPrimary }}>Mis Fichajes</h3>
             {!loading && viewMode === 'asistencia' && (
               <p className="text-xs" style={{ color: theme.textSecondary }}>
-                {resumenes.length} jornada{resumenes.length !== 1 ? 's' : ''} · {formatDuration(totalHoras)} totales
+                {resumenes.length} jornada{resumenes.length !== 1 ? 's' : ''} · {formatDuration(totalHoras)} totales · Jornada objetivo: {formatDuration(expectedMinutes)} ± {TOLERANCE_MIN} min
               </p>
             )}
             {!loading && viewMode === 'vehiculos' && (
@@ -1079,10 +1083,10 @@ export default function MisFichajesView({ theme, userId }: Props) {
                   const hasMultiple = grupo.jornadas.length > 1;
                   const first = grupo.jornadas[0];
                   const last = grupo.jornadas[grupo.jornadas.length - 1];
-                  const groupIncidences = grupo.jornadas.map((jornada) => incidentType(jornada.duracion_neta)).filter(Boolean);
+                  const groupIncidences = grupo.jornadas.map((jornada) => incidentType(jornada.duracion_neta, expectedMinutes)).filter(Boolean);
                   const groupInc = groupIncidences.includes('excess') ? 'excess' : groupIncidences.includes('deficit') ? 'deficit' : null;
                   const corrForDate = correcciones.filter((c) => c.fecha === grupo.fecha);
-                  const correctionTargetJornada = grupo.jornadas.find(canRequestCorrection) ?? first;
+                  const correctionTargetJornada = grupo.jornadas.find((jornada) => canRequestCorrection(jornada, expectedMinutes)) ?? first;
                   const ausenciaAprobada = corrForDate.find((c) => c.estado === 'aprobada' && c.clasificacion_ausencia && c.clasificacion_ausencia !== 'no_fichado');
                   const ausenciaLabel = ausenciaAprobada?.clasificacion_ausencia === 'dia_libre' ? 'Día libre' : ausenciaAprobada?.clasificacion_ausencia === 'dia_compensado' ? 'Compensatorio' : ausenciaAprobada?.clasificacion_ausencia === 'festivo' ? 'Festivo' : ausenciaAprobada?.clasificacion_ausencia === 'asuntos_propios' ? 'Permiso' : null;
                   const toggleDate = () => setExpandedDates((current) => {
@@ -1134,7 +1138,7 @@ export default function MisFichajesView({ theme, userId }: Props) {
                         <td className="px-4 py-3">{renderAction(correctionTargetJornada)}</td>
                       </tr>
                       {isExpanded && grupo.jornadas.map((jornada, index) => {
-                        const inc = incidentType(jornada.duracion_neta);
+                        const inc = incidentType(jornada.duracion_neta, expectedMinutes);
                         return (
                           <tr key={`${grupo.fecha}-${jornada.fichaje_entrada_id ?? index}`} style={{ backgroundColor: theme.bg }}>
                             <td className="px-4 py-2.5 pl-8 text-xs" style={{ color: theme.textSecondary }}>Tramo {index + 1}</td>

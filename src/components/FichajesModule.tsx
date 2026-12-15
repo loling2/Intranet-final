@@ -83,7 +83,7 @@ function effectiveTs(f: Fichaje): string {
   return f.timestamp_corregido ?? f.timestamp;
 }
 
-const TOLERANCE_MIN = 10; // ±10 minutes tolerance for correct fichaje
+const TOLERANCE_MIN = 20; // ±20 minutes tolerance for correct fichaje
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 

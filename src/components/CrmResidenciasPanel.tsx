@@ -539,6 +539,9 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const [notaSaving, setNotaSaving] = useState(false);
   const [notaError, setNotaError] = useState('');
   const [residentPage, setResidentPage] = useState(1);
+  const [deleteResidentTarget, setDeleteResidentTarget] = useState<Residente | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -716,11 +719,33 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     setResidentSaving(false);
   };
 
-  const deleteResident = async (resident: Residente) => {
-    if (!moduleCanEdit || !window.confirm(`¿Quieres eliminar el expediente de ${resident.nombre} ${resident.apellidos}?`)) return;
-    const { error } = await supabase.from('crm_residencias_residentes').delete().eq('id', resident.id);
-    if (error) setLoadError('No se pudo eliminar el expediente.');
-    else { setSelectedResident(null); await loadData(); }
+  const deleteResident = (resident: Residente) => {
+    if (!moduleCanEdit) return;
+    setDeleteError('');
+    setDeleteResidentTarget(resident);
+  };
+
+  const handleConfirmDeleteResident = async (pin: string) => {
+    if (!deleteResidentTarget) return;
+    setDeleteLoading(true);
+    setDeleteError('');
+    const { data, error } = await supabase.rpc('crm_residencias_borrar_residente', {
+      p_residente_id: deleteResidentTarget.id,
+      p_pin: pin,
+    });
+    const result = (data as { success: boolean; error_code: string }[] | null)?.[0];
+    if (error || !result?.success) {
+      const serverMessage = error?.message ?? result?.error_code ?? '';
+      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido o no está activo en la intranet.' : serverMessage.includes('NOT_AUTHORIZED') || serverMessage.includes('AUTH_REQUIRED') ? 'No tienes permiso para eliminar expedientes.' : serverMessage.includes('RESIDENT_NOT_FOUND') ? 'El expediente ya no existe.' : 'No se pudo eliminar el expediente. Inténtalo de nuevo.';
+      console.error('CRM-Residencias resident delete failed', serverMessage);
+      setDeleteError(message);
+      setDeleteLoading(false);
+      return;
+    }
+    setDeleteResidentTarget(null);
+    setDeleteLoading(false);
+    setSelectedResident(null);
+    await loadData();
   };
 
   const handleCreateDerivacion = async (pin: string, motivo: string) => {
@@ -902,8 +927,24 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
       {showNotaModal && notaResident && <NotaModal residentName={`${notaResident.nombre} ${notaResident.apellidos}`} texto={notaTexto} setTexto={setNotaTexto} saving={notaSaving} error={notaError} onClose={() => setShowNotaModal(false)} onSave={saveNota} />}
       {showResidentForm && <ResidentForm fields={residentFields} form={residentForm} setForm={setResidentForm} centros={centros} onClose={() => setShowResidentForm(false)} onSave={saveResident} saving={residentSaving} error={residentError} editing={Boolean(editingResident)} />}
       {showDerivacion && <DerivacionModal onClose={() => { if (!derivacionLoading) setShowDerivacion(false); }} onConfirm={handleCreateDerivacion} loading={derivacionLoading} error={derivacionError} />}
+      {deleteResidentTarget && <DeleteResidentModal residentName={`${deleteResidentTarget.nombre} ${deleteResidentTarget.apellidos}`} loading={deleteLoading} error={deleteError} onClose={() => { if (!deleteLoading) setDeleteResidentTarget(null); }} onConfirm={handleConfirmDeleteResident} />}
     </div>
   );
+}
+
+function DeleteResidentModal({ residentName, loading, error, onClose, onConfirm }: { residentName: string; loading: boolean; error: string; onClose: () => void; onConfirm: (pin: string) => void }) {
+  const [pin, setPin] = useState('');
+  return <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
+    <div className="w-full max-w-md rounded-2xl overflow-hidden shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+      <div className="px-5 py-4 flex items-center justify-between" style={{ backgroundColor: '#991B1B' }}><div className="flex items-center gap-3"><Trash2 size={20} className="text-white" /><div><h3 className="font-bold text-white">Eliminar expediente</h3><p className="text-xs" style={{ color: '#FECACA' }}>Esta acción no se puede deshacer</p></div></div><button onClick={onClose} className="p-1.5 rounded-lg cursor-pointer" style={{ color: '#FFFFFF' }}><X size={17} /></button></div>
+      <div className="p-5 space-y-4">
+        <p className="text-sm leading-relaxed" style={{ color: '#334155' }}>Se eliminará el expediente de <strong>{residentName}</strong> junto con todos sus datos relacionados. Esta acción quedará registrada.</p>
+        <div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce un PIN de la intranet" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /><p className="text-xs mt-1.5" style={{ color: '#64748B' }}>Puede ser el PIN de cualquier persona activa de la intranet.</p></div>
+        {error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}
+        <div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => onConfirm(pin)} disabled={loading || pin.length < 4} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <Trash2 size={14} />}{loading ? 'Eliminando...' : 'Confirmar eliminación'}</button></div>
+      </div>
+    </div>
+  </div>;
 }
 
 function NotaResidentPicker({ residentes, search, setSearch, centerName, onSelect, onClose }: { residentes: Residente[]; search: string; setSearch: (value: string) => void; centerName: (id: string | null) => string; onSelect: (resident: Residente) => void; onClose: () => void }) {

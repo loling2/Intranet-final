@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../supabaseClient';
-import { ChevronLeft, ChevronRight, Loader2, AlertCircle, Sun, Sunset, Moon, Building2, User, AlertTriangle, Printer, ScanLine } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronRight, Loader2, AlertCircle, Sun, Sunset, Moon, Building2, User, AlertTriangle, Printer, ScanLine, CheckSquare } from 'lucide-react';
 import type { Medicacion, Pauta } from './CrmTratamientosModule';
 import CrmMedicacionTomaRow, { CrmTomaRegistradaItem, type TomaRegistro } from './CrmMedicacionTomaRow';
 import CrmRescateModal, { type ResidenteOption } from './CrmRescateModal';
@@ -108,6 +108,7 @@ export default function CrmTratamientosDiarioModule() {
   const [hoy] = useState(() => new Date());
   const [seleccionado, setSeleccionado] = useState(() => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
   const [qrTokens, setQrTokens] = useState<Record<string, string>>({});
+  const [gruposAbiertos, setGruposAbiertos] = useState<Set<string>>(new Set());
   const [turnoImprimir, setTurnoImprimir] = useState<Pauta | null>(null);
   const [lectorAbierto, setLectorAbierto] = useState(false);
 
@@ -264,6 +265,38 @@ export default function CrmTratamientosDiarioModule() {
     return grupos;
   }, [entradasPorTurno, qrTokens]);
 
+  const pendientesAgrupados = useMemo(() => {
+    const grupos: Record<Pauta, { residente: string; entradas: EntradaTurno[] }[]> = { manana: [], tarde: [], noche: [] };
+    for (const turno of TURNOS) {
+      const mapa = new Map<string, EntradaTurno[]>();
+      for (const e of entradasPorTurno[turno.id]) {
+        if (tomas[e.medicacionId]) continue;
+        const lista = mapa.get(e.residente) ?? [];
+        lista.push(e);
+        mapa.set(e.residente, lista);
+      }
+      grupos[turno.id] = Array.from(mapa.entries())
+        .map(([residente, entradas]) => ({ residente, entradas }))
+        .sort((a, b) => a.residente.localeCompare(b.residente, 'es'));
+    }
+    return grupos;
+  }, [entradasPorTurno, tomas]);
+
+  const toggleGrupo = (key: string) => {
+    setGruposAbiertos((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const marcarTodasGrupo = async (entradas: EntradaTurno[]) => {
+    for (const e of entradas) {
+      if (tomas[e.medicacionId]) continue;
+      await guardarToma(e.medicacionId, true, '');
+    }
+  };
+
   const aplicarLectura = useCallback((r: ResultadoLectura) => {
     setTomas((prev) => ({
       ...prev,
@@ -401,16 +434,44 @@ export default function CrmTratamientosDiarioModule() {
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {pendientes.map(entrada => (
-                      <CrmMedicacionTomaRow
-                        key={entrada.key}
-                        residente={entrada.residente}
-                        tratamiento={entrada.tratamiento}
-                        medicacion={entrada.medicacion}
-                        guardando={guardandoId === entrada.medicacionId}
-                        onGuardar={(tomada, anotacion) => guardarToma(entrada.medicacionId, tomada, anotacion)}
-                      />
-                    ))}
+                    {pendientesAgrupados[turno.id].map(grupo => {
+                      const key = `${turno.id}:${grupo.residente}`;
+                      const abierto = gruposAbiertos.has(key);
+                      return (
+                        <div key={key} className="rounded-xl overflow-hidden" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}>
+                          <div className="flex items-center gap-1 pl-3 pr-2 py-2" style={{ backgroundColor: '#F8FAFC' }}>
+                            <button onClick={() => toggleGrupo(key)} className="flex items-center gap-1.5 flex-1 min-w-0 text-left cursor-pointer" title="Ver medicación de esta persona">
+                              {abierto ? <ChevronDown size={15} style={{ color: '#0369A1' }} /> : <ChevronRight size={15} style={{ color: '#0369A1' }} />}
+                              <span className="text-sm font-semibold truncate" style={{ color: '#0F172A' }}>{grupo.residente}</span>
+                              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md" style={{ backgroundColor: '#E0F2FE', color: '#0369A1' }}>{grupo.entradas.length}</span>
+                            </button>
+                            <button
+                              onClick={() => marcarTodasGrupo(grupo.entradas)}
+                              disabled={guardandoId !== null}
+                              title="Marcar todas como tomadas"
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                              style={{ backgroundColor: '#F0FDF4', color: '#15803D', border: '1px solid #BBF7D0' }}
+                            >
+                              <CheckSquare size={12} /> Todas
+                            </button>
+                          </div>
+                          {abierto && (
+                            <div className="p-2 space-y-2">
+                              {grupo.entradas.map(entrada => (
+                                <CrmMedicacionTomaRow
+                                  key={entrada.key}
+                                  residente={entrada.residente}
+                                  tratamiento={entrada.tratamiento}
+                                  medicacion={entrada.medicacion}
+                                  guardando={guardandoId === entrada.medicacionId}
+                                  onGuardar={(tomada, anotacion) => guardarToma(entrada.medicacionId, tomada, anotacion)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
                 {registradas.length > 0 && (

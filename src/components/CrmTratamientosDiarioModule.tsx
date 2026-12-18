@@ -117,6 +117,8 @@ export default function CrmTratamientosDiarioModule() {
   const [revisionTodas, setRevisionTodas] = useState<RevisionTodas | null>(null);
   const [revisionMarcas, setRevisionMarcas] = useState<Record<string, boolean>>({});
   const [revisionMotivos, setRevisionMotivos] = useState<Record<string, string>>({});
+  const [revisionPaso, setRevisionPaso] = useState<'seleccion' | 'pin'>('seleccion');
+  const [revisionPin, setRevisionPin] = useState('');
   const [guardandoRevision, setGuardandoRevision] = useState(false);
   const [turnoImprimir, setTurnoImprimir] = useState<Pauta | null>(null);
   const [lectorAbierto, setLectorAbierto] = useState(false);
@@ -304,6 +306,8 @@ export default function CrmTratamientosDiarioModule() {
     setRevisionTodas({ residente: entradas[0]?.residente ?? 'Residente', entradas });
     setRevisionMarcas(Object.fromEntries(entradas.map((entrada) => [entrada.medicacionId, true])));
     setRevisionMotivos({});
+    setRevisionPaso('seleccion');
+    setRevisionPin('');
     setError('');
   };
 
@@ -318,30 +322,62 @@ export default function CrmTratamientosDiarioModule() {
     }
   };
 
-  const guardarRevisionTodas = async () => {
+  const pasarAPasoPin = () => {
     if (!revisionTodas) return;
     const sinMotivo = revisionTodas.entradas.find((entrada) => !revisionMarcas[entrada.medicacionId] && !(revisionMotivos[entrada.medicacionId] ?? '').trim());
     if (sinMotivo) {
       setError(`Escribe el motivo de no tomar ${sinMotivo.medicacion.nombre}.`);
       return;
     }
+    setError('');
+    setRevisionPaso('pin');
+  };
+
+  const confirmarRevisionConPin = async () => {
+    if (!revisionTodas) return;
+    if (!revisionPin.trim()) {
+      setError('Escribe tu PIN de la intranet para confirmar.');
+      return;
+    }
     setGuardandoRevision(true);
     setError('');
-    let guardado = true;
-    for (const entrada of revisionTodas.entradas) {
-      const tomada = revisionMarcas[entrada.medicacionId] ?? true;
-      const motivo = tomada ? '' : (revisionMotivos[entrada.medicacionId] ?? '').trim();
-      if (!(await guardarToma(entrada.medicacionId, tomada, motivo))) {
-        guardado = false;
-        break;
-      }
-    }
+    const ids = revisionTodas.entradas.map((entrada) => entrada.medicacionId);
+    const tomadas = revisionTodas.entradas.map((entrada) => revisionMarcas[entrada.medicacionId] ?? true);
+    const motivos = revisionTodas.entradas.map((entrada) => tomadas[revisionTodas.entradas.findIndex((e) => e.medicacionId === entrada.medicacionId)] ? '' : (revisionMotivos[entrada.medicacionId] ?? '').trim());
+    const { data, error: err } = await supabase.rpc('crm_confirmar_tomas_masivas', {
+      p_fecha: diaIso,
+      p_medicacion_ids: ids,
+      p_tomadas: tomadas,
+      p_motivos: motivos,
+      p_pin: revisionPin.trim(),
+    });
     setGuardandoRevision(false);
-    if (guardado) {
-      setRevisionTodas(null);
-      setRevisionMarcas({});
-      setRevisionMotivos({});
+    if (err) {
+      console.error('Error al confirmar las medicaciones', err);
+      setError(err.message === 'PIN_INCORRECTO'
+        ? 'El PIN no es válido o no está activo en la intranet.'
+        : 'No se pudo confirmar la selección. Inténtalo de nuevo.');
+      return;
     }
+    const resultado = (data as { out_guardadas: number; out_autorizado_por: string }[] | null)?.[0];
+    const ahora = new Date().toISOString();
+    const mapa: Record<string, TomaRegistro> = {};
+    revisionTodas.entradas.forEach((entrada, index) => {
+      const tomada = tomadas[index];
+      mapa[entrada.medicacionId] = {
+        medicacionId: entrada.medicacionId,
+        tomada,
+        anotacion: tomada ? '' : (motivos[index] ?? ''),
+        registradoPorNombre: resultado?.out_autorizado_por ?? '',
+        updatedAt: ahora,
+      };
+    });
+    setTomas((prev) => ({ ...prev, ...mapa }));
+    setRevisionTodas(null);
+    setRevisionMarcas({});
+    setRevisionMotivos({});
+    setRevisionPin('');
+    setRevisionPaso('seleccion');
   };
 
   const aplicarLectura = useCallback((r: ResultadoLectura) => {
@@ -577,7 +613,7 @@ export default function CrmTratamientosDiarioModule() {
                 <p className="text-sm mt-1" style={{ color: '#64748B' }}>{revisionTodas.residente}</p>
                 <p className="text-xs mt-1" style={{ color: '#64748B' }}>Todas empiezan marcadas como «Sí». Cambia solo las que no se hayan tomado.</p>
               </div>
-              <button type="button" onClick={() => setRevisionTodas(null)} disabled={guardandoRevision} className="px-2 py-1 rounded-lg text-sm cursor-pointer disabled:opacity-50" style={{ color: '#64748B' }}>Cerrar</button>
+              <button type="button" onClick={() => { setRevisionTodas(null); setRevisionPaso('seleccion'); setRevisionPin(''); }} disabled={guardandoRevision} className="px-2 py-1 rounded-lg text-sm cursor-pointer disabled:opacity-50" style={{ color: '#64748B' }}>Cerrar</button>
             </div>
             <div className="space-y-2">
               {revisionTodas.entradas.map((entrada) => {
@@ -595,15 +631,42 @@ export default function CrmTratamientosDiarioModule() {
                         <button type="button" onClick={() => cambiarRevisionMarca(entrada.medicacionId, false)} disabled={guardandoRevision} className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={!tomada ? { backgroundColor: '#B91C1C', color: '#FFFFFF' } : { backgroundColor: '#FFFFFF', color: '#B91C1C', border: '1px solid #FECACA' }}>No</button>
                       </div>
                     </div>
-                    {!tomada && <textarea value={motivo} onChange={(event) => setRevisionMotivos((prev) => ({ ...prev, [entrada.medicacionId]: event.target.value }))} rows={2} maxLength={300} placeholder="Motivo de no tomar esta medicación" className="w-full mt-3 px-3 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #FECACA', backgroundColor: '#FFFFFF', color: '#0F172A' }} />}
+                    {!tomada && revisionPaso === 'seleccion' && <textarea value={motivo} onChange={(event) => setRevisionMotivos((prev) => ({ ...prev, [entrada.medicacionId]: event.target.value }))} rows={2} maxLength={300} placeholder="Motivo de no tomar esta medicación" className="w-full mt-3 px-3 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #FECACA', backgroundColor: '#FFFFFF', color: '#0F172A' }} />}
                   </div>
                 );
               })}
             </div>
             {error && <p className="flex items-center gap-1.5 text-xs mt-3" style={{ color: '#B91C1C' }}><AlertCircle size={12} />{error}</p>}
+            {revisionPaso === 'pin' && (
+              <div className="mt-4 p-4 rounded-xl space-y-2" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                <label className="block text-sm font-semibold" style={{ color: '#0F172A' }}>Introduce un PIN válido de la intranet</label>
+                <p className="text-xs" style={{ color: '#64748B' }}>La confirmación quedará registrada a nombre del titular del PIN en los logs.</p>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={revisionPin}
+                  onChange={(event) => setRevisionPin(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && revisionPin.trim() && !guardandoRevision) confirmarRevisionConPin(); }}
+                  disabled={guardandoRevision}
+                  placeholder="PIN"
+                  className="w-full px-3 py-2.5 rounded-lg text-base tracking-[0.4em] outline-none"
+                  style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-2 mt-5">
-              <button type="button" onClick={() => setRevisionTodas(null)} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
-              <button type="button" onClick={guardarRevisionTodas} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>{guardandoRevision ? 'Guardando...' : 'Confirmar selección'}</button>
+              {revisionPaso === 'seleccion' ? (
+                <>
+                  <button type="button" onClick={() => { setRevisionTodas(null); setRevisionPaso('seleccion'); }} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+                  <button type="button" onClick={pasarAPasoPin} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>Confirmar selección</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" onClick={() => { setRevisionPaso('seleccion'); setRevisionPin(''); setError(''); }} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Volver</button>
+                  <button type="button" onClick={confirmarRevisionConPin} disabled={guardandoRevision || !revisionPin.trim()} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}>{guardandoRevision ? 'Guardando...' : 'Confirmar con PIN'}</button>
+                </>
+              )}
             </div>
           </div>
         </div>

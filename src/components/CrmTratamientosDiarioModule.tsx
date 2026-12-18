@@ -60,6 +60,11 @@ interface EntradaTurno {
   medicacion: Medicacion;
 }
 
+interface RevisionTodas {
+  residente: string;
+  entradas: EntradaTurno[];
+}
+
 const TURNOS: { id: Pauta; label: string; Icon: typeof Sun; color: string; bg: string; border: string }[] = [
   { id: 'manana', label: 'Mañana', Icon: Sun, color: '#B45309', bg: '#FFFBEB', border: '#FDE68A' },
   { id: 'tarde', label: 'Tarde', Icon: Sunset, color: '#C2410C', bg: '#FFF7ED', border: '#FED7AA' },
@@ -109,6 +114,10 @@ export default function CrmTratamientosDiarioModule() {
   const [seleccionado, setSeleccionado] = useState(() => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
   const [qrTokens, setQrTokens] = useState<Record<string, string>>({});
   const [gruposAbiertos, setGruposAbiertos] = useState<Set<string>>(new Set());
+  const [revisionTodas, setRevisionTodas] = useState<RevisionTodas | null>(null);
+  const [revisionMarcas, setRevisionMarcas] = useState<Record<string, boolean>>({});
+  const [revisionMotivos, setRevisionMotivos] = useState<Record<string, string>>({});
+  const [guardandoRevision, setGuardandoRevision] = useState(false);
   const [turnoImprimir, setTurnoImprimir] = useState<Pauta | null>(null);
   const [lectorAbierto, setLectorAbierto] = useState(false);
 
@@ -196,7 +205,7 @@ export default function CrmTratamientosDiarioModule() {
     return () => { cancelado = true; };
   }, [diaIso]);
 
-  const guardarToma = async (medicacionId: string, tomada: boolean, anotacion: string) => {
+  const guardarToma = async (medicacionId: string, tomada: boolean, anotacion: string): Promise<boolean> => {
     setGuardandoId(medicacionId);
     setError('');
     const { userId, nombre } = await obtenerAutorActual();
@@ -211,12 +220,13 @@ export default function CrmTratamientosDiarioModule() {
     setGuardandoId(null);
     if (err) {
       setError('No se pudo guardar el registro. Inténtalo de nuevo.');
-      return;
+      return false;
     }
     setTomas((prev) => ({
       ...prev,
       [medicacionId]: { medicacionId, tomada, anotacion: textoAnotacion, registradoPorNombre: nombre, updatedAt },
     }));
+    return true;
   };
 
   const cargarQrTokens = useCallback(async () => {
@@ -290,10 +300,47 @@ export default function CrmTratamientosDiarioModule() {
     });
   };
 
-  const marcarTodasGrupo = async (entradas: EntradaTurno[]) => {
-    for (const e of entradas) {
-      if (tomas[e.medicacionId]) continue;
-      await guardarToma(e.medicacionId, true, '');
+  const abrirRevisionTodas = (entradas: EntradaTurno[]) => {
+    setRevisionTodas({ residente: entradas[0]?.residente ?? 'Residente', entradas });
+    setRevisionMarcas(Object.fromEntries(entradas.map((entrada) => [entrada.medicacionId, true])));
+    setRevisionMotivos({});
+    setError('');
+  };
+
+  const cambiarRevisionMarca = (medicacionId: string, tomada: boolean) => {
+    setRevisionMarcas((prev) => ({ ...prev, [medicacionId]: tomada }));
+    if (tomada) {
+      setRevisionMotivos((prev) => {
+        const next = { ...prev };
+        delete next[medicacionId];
+        return next;
+      });
+    }
+  };
+
+  const guardarRevisionTodas = async () => {
+    if (!revisionTodas) return;
+    const sinMotivo = revisionTodas.entradas.find((entrada) => !revisionMarcas[entrada.medicacionId] && !(revisionMotivos[entrada.medicacionId] ?? '').trim());
+    if (sinMotivo) {
+      setError(`Escribe el motivo de no tomar ${sinMotivo.medicacion.nombre}.`);
+      return;
+    }
+    setGuardandoRevision(true);
+    setError('');
+    let guardado = true;
+    for (const entrada of revisionTodas.entradas) {
+      const tomada = revisionMarcas[entrada.medicacionId] ?? true;
+      const motivo = tomada ? '' : (revisionMotivos[entrada.medicacionId] ?? '').trim();
+      if (!(await guardarToma(entrada.medicacionId, tomada, motivo))) {
+        guardado = false;
+        break;
+      }
+    }
+    setGuardandoRevision(false);
+    if (guardado) {
+      setRevisionTodas(null);
+      setRevisionMarcas({});
+      setRevisionMotivos({});
     }
   };
 
@@ -446,8 +493,8 @@ export default function CrmTratamientosDiarioModule() {
                               <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md" style={{ backgroundColor: '#E0F2FE', color: '#0369A1' }}>{grupo.entradas.length}</span>
                             </button>
                             <button
-                              onClick={() => marcarTodasGrupo(grupo.entradas)}
-                              disabled={guardandoId !== null}
+                              onClick={() => abrirRevisionTodas(grupo.entradas)}
+                              disabled={guardandoId !== null || guardandoRevision}
                               title="Marcar todas como tomadas"
                               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
                               style={{ backgroundColor: '#F0FDF4', color: '#15803D', border: '1px solid #BBF7D0' }}
@@ -520,6 +567,47 @@ export default function CrmTratamientosDiarioModule() {
           })
         )}
       </div>
+
+      {revisionTodas && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.52)' }}>
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-5 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+            <div className="flex items-start justify-between gap-4 mb-4">
+              <div>
+                <h3 className="text-base font-bold" style={{ color: '#0F172A' }}>Revisar todas las medicaciones</h3>
+                <p className="text-sm mt-1" style={{ color: '#64748B' }}>{revisionTodas.residente}</p>
+                <p className="text-xs mt-1" style={{ color: '#64748B' }}>Todas empiezan marcadas como «Sí». Cambia solo las que no se hayan tomado.</p>
+              </div>
+              <button type="button" onClick={() => setRevisionTodas(null)} disabled={guardandoRevision} className="px-2 py-1 rounded-lg text-sm cursor-pointer disabled:opacity-50" style={{ color: '#64748B' }}>Cerrar</button>
+            </div>
+            <div className="space-y-2">
+              {revisionTodas.entradas.map((entrada) => {
+                const tomada = revisionMarcas[entrada.medicacionId] ?? true;
+                const motivo = revisionMotivos[entrada.medicacionId] ?? '';
+                return (
+                  <div key={entrada.key} className="rounded-xl p-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>{entrada.medicacion.nombre}{entrada.medicacion.dosis ? ` · ${entrada.medicacion.dosis}` : ''}</p>
+                        <p className="text-xs mt-1" style={{ color: '#64748B' }}>{entrada.tratamiento}{entrada.medicacion.frecuencia_horas ? ` · cada ${entrada.medicacion.frecuencia_horas} h` : ''}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button type="button" onClick={() => cambiarRevisionMarca(entrada.medicacionId, true)} disabled={guardandoRevision} className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={tomada ? { backgroundColor: '#15803D', color: '#FFFFFF' } : { backgroundColor: '#FFFFFF', color: '#15803D', border: '1px solid #BBF7D0' }}>Sí</button>
+                        <button type="button" onClick={() => cambiarRevisionMarca(entrada.medicacionId, false)} disabled={guardandoRevision} className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={!tomada ? { backgroundColor: '#B91C1C', color: '#FFFFFF' } : { backgroundColor: '#FFFFFF', color: '#B91C1C', border: '1px solid #FECACA' }}>No</button>
+                      </div>
+                    </div>
+                    {!tomada && <textarea value={motivo} onChange={(event) => setRevisionMotivos((prev) => ({ ...prev, [entrada.medicacionId]: event.target.value }))} rows={2} maxLength={300} placeholder="Motivo de no tomar esta medicación" className="w-full mt-3 px-3 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #FECACA', backgroundColor: '#FFFFFF', color: '#0F172A' }} />}
+                  </div>
+                );
+              })}
+            </div>
+            {error && <p className="flex items-center gap-1.5 text-xs mt-3" style={{ color: '#B91C1C' }}><AlertCircle size={12} />{error}</p>}
+            <div className="flex justify-end gap-2 mt-5">
+              <button type="button" onClick={() => setRevisionTodas(null)} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+              <button type="button" onClick={guardarRevisionTodas} disabled={guardandoRevision} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>{guardandoRevision ? 'Guardando...' : 'Confirmar selección'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showRescate && (
         <CrmRescateModal

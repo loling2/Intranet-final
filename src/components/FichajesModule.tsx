@@ -1328,6 +1328,14 @@ export default function FichajesModule() {
     ? centros.filter((c) => c.id_sociedad === filterSociedad)
     : centros;
 
+  const centroNombreDeEmpleado = (empleadoId: string | null): string => {
+    if (!empleadoId) return 'Centro no indicado';
+    const empleado = empleadoById.get(empleadoId);
+    if (!empleado) return 'Centro no indicado';
+    if (empleado.centro_id) return centros.find((centro) => centro.id === empleado.centro_id)?.nombre ?? empleado.centro_trabajo ?? 'Centro no indicado';
+    return empleado.centro_trabajo ?? 'Centro no indicado';
+  };
+
   const reportEmpleados = empleados.filter((empleado) => {
     if (filterEmpleado && empleado.id !== filterEmpleado) return false;
     if (search && !empleado.nombre.toLowerCase().includes(search.toLowerCase())) return false;
@@ -1645,7 +1653,7 @@ export default function FichajesModule() {
                 <table className="w-full text-sm" style={{ minWidth: '1000px' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                      {['Empleado', 'Fecha', 'Entrada', 'Salida', 'Pausa', 'Permiso', 'Horas Totales', 'Estado', 'Corr.', 'Dispositivo', 'Ubicación'].map((h) => (
+                      {['Empleado', 'Centro', 'Fecha', 'Entrada', 'Salida', 'Pausa', 'Permiso', 'Horas Totales', 'Estado', 'Corr.', 'Dispositivo', 'Ubicación'].map((h) => (
                         <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: '#94A3B8' }}>{h}</th>
                       ))}
                     </tr>
@@ -1659,6 +1667,7 @@ export default function FichajesModule() {
                       return (
                         <tr key={i} className="hover:bg-slate-50 transition-colors">
                           <td className="px-4 py-3 font-semibold" style={{ color: '#1E293B' }}>{r.nombre}</td>
+                          <td className="px-4 py-3 text-xs font-medium" style={{ color: '#0369A1' }}>{centroNombreDeEmpleado(r.empleado_id)}</td>
                           <td className="px-4 py-3 text-xs" style={{ color: '#475569' }}>{r.fecha}</td>
                           <td className="px-4 py-3 text-xs font-mono font-bold" style={{ color: r.entrada ? '#16A34A' : '#CBD5E1' }}>
                             <div className="flex flex-col gap-0.5">
@@ -1757,7 +1766,7 @@ export default function FichajesModule() {
                 <table className="w-full text-sm" style={{ minWidth: '900px' }}>
                   <thead>
                     <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0' }}>
-                      {['Empleado', 'Fecha / Hora', 'Tipo', 'Dispositivo', 'Ubicación', 'Notas'].map((h) => (
+                      {['Empleado', 'Centro', 'Fecha / Hora', 'Tipo', 'Dispositivo', 'Ubicación', 'Notas'].map((h) => (
                         <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: '#94A3B8' }}>{h}</th>
                       ))}
                     </tr>
@@ -1771,6 +1780,7 @@ export default function FichajesModule() {
                             {f.nombre_empleado}
                             {f.es_manual && <span className="ml-2 text-xs px-1.5 py-0.5 rounded" style={{ backgroundColor: '#FEF9C3', color: '#713F12' }}>Manual</span>}
                           </td>
+                          <td className="px-4 py-3 text-xs font-medium" style={{ color: '#0369A1' }}>{centroNombreDeEmpleado(f.empleado_id)}</td>
                           <td className="px-4 py-3">
                             <p className="text-xs font-mono" style={{ color: '#475569' }}>{f.fecha}</p>
                             <p className="text-xs font-mono font-bold" style={{ color: '#1E293B' }}>

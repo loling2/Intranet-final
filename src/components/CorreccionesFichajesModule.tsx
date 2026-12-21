@@ -27,6 +27,12 @@ interface Correccion {
   sociedad_id: string | null;
 }
 
+interface EmpleadoCentro {
+  id: string;
+  centro_id: string | null;
+  centro_trabajo: string | null;
+}
+
 function formatTime(iso: string | null) {
   if (!iso) return '—';
   return new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -49,16 +55,28 @@ export default function CorreccionesFichajesModule() {
   const [saving, setSaving] = useState(false);
   const [clasificaciones, setClasificaciones] = useState<Record<string, 'no_fichado' | 'dia_libre' | 'asuntos_propios'>>({});
   const [page, setPage] = useState(1);
+  const [empleadoCentros, setEmpleadoCentros] = useState<Map<string, string>>(new Map());
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const { data, error: dbErr } = await supabase
-        .from('fichajes_correcciones')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const [{ data, error: dbErr }, { data: empleadosData }, { data: centrosData }] = await Promise.all([
+        supabase
+          .from('fichajes_correcciones')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase.from('empleados').select('id, centro_id, centro_trabajo'),
+        supabase.from('centros').select('id, nombre'),
+      ]);
       if (dbErr) throw dbErr;
+      const centrosMap = new Map<string, string>((centrosData ?? []).map((centro: { id: string; nombre: string }) => [centro.id, centro.nombre]));
+      const empleadoCentroMap = new Map<string, string>();
+      for (const empleado of (empleadosData ?? []) as EmpleadoCentro[]) {
+        const nombreCentro = empleado.centro_id ? centrosMap.get(empleado.centro_id) : empleado.centro_trabajo;
+        if (nombreCentro) empleadoCentroMap.set(empleado.id, nombreCentro);
+      }
+      setEmpleadoCentros(empleadoCentroMap);
       setCorrecciones((data ?? []) as Correccion[]);
     } catch (cause: unknown) {
       console.error('Error al cargar las peticiones de corrección', cause);
@@ -219,6 +237,7 @@ export default function CorreccionesFichajesModule() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap mb-1">
                         <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>{c.nombre_empleado || 'Empleado'}</p>
+                        <span className="text-xs font-medium" style={{ color: '#0369A1' }}>{c.empleado_id ? (empleadoCentros.get(c.empleado_id) ?? 'Centro no indicado') : 'Centro no indicado'}</span>
                         <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ backgroundColor: estadoBg, color: estadoColor, border: `1px solid ${estadoBorder}` }}>
                           {estadoLabel}
                         </span>

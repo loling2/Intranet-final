@@ -147,6 +147,20 @@ export default function CrmResidenciasPermisosModule() {
           alternar={alternarCentroTrabajador}
         />
       </div>
+      <div className="rounded-xl p-5" style={{ backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0' }}>
+        <h3 className="text-base font-bold" style={{ color: '#14532D' }}>Roles profesionales por empleado</h3>
+        <p className="text-sm mt-1 mb-4" style={{ color: '#166534' }}>Cada empleado recibe automáticamente el rol de su puesto de trabajo (fisioterapeuta, logopeda, gerocultor...). Aquí puedes ajustarlo a mano si alguien necesita un rol distinto. Para ver residentes, el empleado necesita un rol profesional y un centro asignado.</p>
+        <CrmAsignacionPanel
+          titulo="Asignación de roles profesionales"
+          descripcion="Activa los roles profesionales que tendrá cada empleado en CRM-Residencias."
+          tituloIzquierda="Empleados"
+          tituloDerecha="Roles profesionales"
+          textoVacioIzquierda="No hay empleados que coincidan"
+          unidad={{ singular: 'rol', plural: 'roles' }}
+          cargar={cargarRolesResidencias}
+          alternar={alternarRolResidencias}
+        />
+      </div>
       <div className="flex flex-wrap gap-2">{roles.map((role) => <button type="button" key={role.id} onClick={() => setSelectedRoleId(role.id)} className="px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: selectedRoleId === role.id ? '#047857' : '#FFFFFF', color: selectedRoleId === role.id ? '#FFFFFF' : '#475569', border: `1px solid ${selectedRoleId === role.id ? '#047857' : '#E2E8F0'}` }}>{role.nombre}</button>)}</div>
       <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Search size={15} style={{ color: '#94A3B8' }} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar pestaña..." className="flex-1 bg-transparent outline-none text-sm" style={{ color: '#0F172A' }} /></div>
       <div className="space-y-5">{Object.entries(SECTION_LABELS).map(([section, label]) => { const tabs = visibleTabs.filter((tab) => tab.seccion === section); if (tabs.length === 0) return null; return <section key={section}><h3 className="text-xs font-bold uppercase tracking-wide mb-2" style={{ color: '#64748B' }}>{label}</h3><div className="rounded-xl overflow-hidden" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>{tabs.map((tab) => { const permission = getPermission(tab.id); return <div key={tab.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between" style={{ borderBottom: '1px solid #F1F5F9' }}><span className="text-sm font-medium" style={{ color: '#0F172A' }}>{tab.nombre}</span><div className="flex flex-wrap gap-2">{ACTIONS.map((action) => { const active = permission[action.key]; const saveKey = `${tab.id}:${action.key}`; return <button type="button" key={action.key} onClick={() => toggle(tab, action.key)} disabled={saving === saveKey} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: active ? '#ECFDF5' : '#F8FAFC', color: active ? '#047857' : '#94A3B8', border: `1px solid ${active ? '#A7F3D0' : '#E2E8F0'}` }}>{active ? <Check size={12} /> : <span className="w-3" />}{action.label}{saving === saveKey && <Save size={11} className="animate-pulse" />}</button>; })}</div></div>; })}</div></section>; })}</div>

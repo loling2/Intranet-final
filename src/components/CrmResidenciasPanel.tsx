@@ -13,7 +13,10 @@ import {
   Plus,
   Save,
   Search,
+  RotateCcw,
   StickyNote,
+  ToggleLeft,
+  ToggleRight,
   Trash2,
   User,
   Users,
@@ -61,6 +64,7 @@ interface Residente {
   cama: string | null;
   fecha_ingreso: string | null;
   activo: boolean;
+  borrado_at: string | null;
 }
 
 interface Centro { id: string; nombre: string; }
@@ -107,6 +111,7 @@ const SECTION_LABELS: Record<string, string> = {
 const SECTION_ORDER = ['general', 'medico', 'enfermeria', 'profesionales', 'interdisciplinar'] as const;
 type CrmSection = typeof SECTION_ORDER[number];
 type ResidenciasPanelTab = 'residentes' | 'incidencias' | 'actividades' | 'actas' | 'tratamientos' | 'estadisticas' | 'calendario' | 'ayuda' | 'permisos' | 'logs';
+type ResidentStatus = 'activos' | 'inactivos' | 'borrados';
 type ResidenciasAction = 'view' | 'create' | 'edit' | 'delete';
 type ResidenciasPermission = Record<ResidenciasAction, boolean>;
 
@@ -542,12 +547,18 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   const [deleteResidentTarget, setDeleteResidentTarget] = useState<Residente | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [residentStatus, setResidentStatus] = useState<ResidentStatus>('activos');
+  const [residentActionId, setResidentActionId] = useState<string | null>(null);
+  const [residentActionError, setResidentActionError] = useState('');
+  const [restoreResidentTarget, setRestoreResidentTarget] = useState<Residente | null>(null);
+  const [restoreLoading, setRestoreLoading] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
     const [{ data: tabData, error: tabError }, { data: residentData, error: residentErrorData }, { data: centerData }] = await Promise.all([
       supabase.from('crm_residencias_pestanas').select('id, clave, nombre, seccion, orden').eq('activo', true).order('orden'),
-      supabase.from('crm_residencias_residentes').select('id, centro_id, nombre, apellidos, codigo, dni, numero_seguridad_social, cip_aut, tipologia, estado_civil, lugar_nacimiento, sexo, fecha_nacimiento, habitacion, cama, fecha_ingreso, activo').order('apellidos').order('nombre'),
+      supabase.from('crm_residencias_residentes').select('id, centro_id, nombre, apellidos, codigo, dni, numero_seguridad_social, cip_aut, tipologia, estado_civil, lugar_nacimiento, sexo, fecha_nacimiento, habitacion, cama, fecha_ingreso, activo, borrado_at').order('apellidos').order('nombre'),
       supabase.from('centros').select('id, nombre').order('nombre'),
     ]);
     if (tabError || residentErrorData) setLoadError('No se pudieron cargar los datos de CRM-Residencias.');
@@ -594,8 +605,11 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
 
   const filteredResidents = useMemo(() => {
     const value = search.trim().toLowerCase();
-    return residentes.filter((resident) => resident.activo && (!value || `${resident.nombre} ${resident.apellidos} ${resident.dni ?? ''} ${resident.codigo ?? ''}`.toLowerCase().includes(value)));
-  }, [residentes, search]);
+    return residentes.filter((resident) => {
+      if (residentStatus === 'borrados' ? !resident.borrado_at : resident.borrado_at || (residentStatus === 'activos' ? !resident.activo : resident.activo)) return false;
+      return !value || `${resident.nombre} ${resident.apellidos} ${resident.dni ?? ''} ${resident.codigo ?? ''}`.toLowerCase().includes(value);
+    });
+  }, [residentes, search, residentStatus]);
 
   const totalResidentPages = Math.max(1, Math.ceil(filteredResidents.length / RESIDENTS_PER_PAGE));
   const currentPage = Math.min(residentPage, totalResidentPages);
@@ -603,7 +617,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     () => filteredResidents.slice((currentPage - 1) * RESIDENTS_PER_PAGE, currentPage * RESIDENTS_PER_PAGE),
     [filteredResidents, currentPage],
   );
-  useEffect(() => { setResidentPage(1); }, [search]);
+  useEffect(() => { setResidentPage(1); }, [search, residentStatus]);
 
   const activePestana = pestanas.find((tab) => tab.clave === activeTab) ?? null;
   const centerName = (id: string | null) => centros.find((center) => center.id === id)?.nombre ?? 'Sin centro';
@@ -635,7 +649,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   };
 
   const residenteOptions: SeguimientoResidenteOption[] = useMemo(
-    () => residentes.filter((resident) => resident.activo).map(({ id, nombre, apellidos, codigo }) => ({ id, nombre, apellidos, codigo })),
+    () => residentes.filter((resident) => resident.activo && !resident.borrado_at).map(({ id, nombre, apellidos, codigo }) => ({ id, nombre, apellidos, codigo })),
     [residentes],
   );
 
@@ -720,9 +734,57 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
   };
 
   const deleteResident = (resident: Residente) => {
-    if (!moduleCanEdit) return;
+    if (!moduleCanEdit || resident.borrado_at || residentActionId) return;
     setDeleteError('');
     setDeleteResidentTarget(resident);
+  };
+
+  const requestRestoreResident = (resident: Residente) => {
+    if (!moduleCanEdit || !resident.borrado_at || residentActionId) return;
+    setRestoreResidentTarget(resident);
+    setRestoreError('');
+  };
+
+  const handleToggleResidentActivo = async (resident: Residente) => {
+    if (!moduleCanEdit || resident.borrado_at || residentActionId) return;
+    setResidentActionId(resident.id);
+    setResidentActionError('');
+    const { data, error } = await supabase.rpc('crm_residencias_toggle_residente_activo', {
+      p_residente_id: resident.id,
+      p_activo: !resident.activo,
+    });
+    const result = (data as { success: boolean; error_code: string }[] | null)?.[0];
+    if (error || !result?.success) {
+      console.error('CRM-Residencias resident status change failed', error?.message ?? result?.error_code);
+      setResidentActionError('No se pudo cambiar el estado del expediente. Inténtalo de nuevo.');
+    } else {
+      await loadData();
+    }
+    setResidentActionId(null);
+  };
+
+  const handleConfirmRestoreResident = async (pin: string) => {
+    if (!restoreResidentTarget) return;
+    if (!pin.trim()) { setRestoreError('Introduce un PIN para continuar.'); return; }
+    setRestoreLoading(true);
+    setRestoreError('');
+    const { data, error } = await supabase.rpc('crm_residencias_restaurar_residente', {
+      p_residente_id: restoreResidentTarget.id,
+      p_pin: pin,
+    });
+    const result = (data as { success: boolean; error_code: string }[] | null)?.[0];
+    if (error || !result?.success) {
+      const serverMessage = error?.message ?? result?.error_code ?? '';
+      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido o no está activo en la intranet.' : serverMessage.includes('NOT_AUTHORIZED') || serverMessage.includes('AUTH_REQUIRED') ? 'No tienes permiso para restaurar expedientes.' : serverMessage.includes('RESIDENT_NOT_FOUND') ? 'El expediente ya no existe.' : serverMessage.includes('RESIDENT_NOT_DELETED') ? 'Este expediente ya no está en la papelera.' : 'No se pudo restaurar el expediente. Inténtalo de nuevo.';
+      console.error('CRM-Residencias resident restore failed', serverMessage);
+      setRestoreError(message);
+      setRestoreLoading(false);
+      return;
+    }
+    setRestoreResidentTarget(null);
+    setRestoreLoading(false);
+    setSelectedResident(null);
+    await loadData();
   };
 
   const handleConfirmDeleteResident = async (pin: string) => {
@@ -736,7 +798,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
     const result = (data as { success: boolean; error_code: string }[] | null)?.[0];
     if (error || !result?.success) {
       const serverMessage = error?.message ?? result?.error_code ?? '';
-      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido o no está activo en la intranet.' : serverMessage.includes('NOT_AUTHORIZED') || serverMessage.includes('AUTH_REQUIRED') ? 'No tienes permiso para eliminar expedientes.' : serverMessage.includes('RESIDENT_NOT_FOUND') ? 'El expediente ya no existe.' : 'No se pudo eliminar el expediente. Inténtalo de nuevo.';
+      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido o no está activo en la intranet.' : serverMessage.includes('NOT_AUTHORIZED') || serverMessage.includes('AUTH_REQUIRED') ? 'No tienes permiso para eliminar expedientes.' : serverMessage.includes('RESIDENT_NOT_FOUND') ? 'El expediente ya no existe.' : serverMessage.includes('RESIDENT_ALREADY_DELETED') ? 'Este expediente ya está en la papelera.' : 'No se pudo eliminar el expediente. Inténtalo de nuevo.';
       console.error('CRM-Residencias resident delete failed', serverMessage);
       setDeleteError(message);
       setDeleteLoading(false);
@@ -904,8 +966,9 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           <div className="space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{activeTab === 'residentes' ? 'Residentes' : activePestana?.nombre}</h2><p className="text-sm" style={{ color: '#64748B' }}>{activeTab === 'residentes' ? 'Selecciona un residente para abrir su expediente completo.' : 'Selecciona un residente para introducir información en esta pestaña.'}</p></div>{moduleCanEdit && <button onClick={() => openResidentForm()} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><Plus size={14} />Nuevo residente</button>}</div>
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Search size={16} style={{ color: '#64748B' }} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre, DNI o código..." className="flex-1 bg-transparent outline-none text-sm" style={{ color: '#0F172A' }} /></div>
-            {filteredResidents.length === 0 ? <div className="rounded-xl p-10 text-center" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Users size={30} className="mx-auto mb-3" style={{ color: '#CBD5E1' }} /><p className="text-sm" style={{ color: '#475569' }}>No hay residentes registrados.</p></div> : <>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{pageResidents.map((resident) => <div key={resident.id} onClick={() => setSelectedResident(resident)} className="rounded-xl p-5 cursor-pointer transition-all hover:shadow-md" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={21} style={{ color: '#047857' }} /></div><div className="min-w-0"><p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>{resident.nombre} {resident.apellidos}</p><p className="text-xs" style={{ color: '#047857' }}>{resident.codigo || 'Sin código'}</p></div></div><ChevronLeft size={16} className="rotate-180" style={{ color: '#CBD5E1' }} /></div><div className="mt-4 flex flex-wrap gap-2"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F0FDF4', color: '#166534' }}>{centerName(resident.centro_id)}</span>{resident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {resident.habitacion}</span>}</div></div>)}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-1 p-1 rounded-xl" style={{ backgroundColor: '#E2E8F0' }}>{([{ id: 'activos', label: 'Activos' }, { id: 'inactivos', label: 'Inactivos' }, { id: 'borrados', label: 'Borrados' }] as { id: ResidentStatus; label: string }[]).map((status) => <button key={status.id} type="button" onClick={() => { setResidentStatus(status.id); setSelectedResident(null); }} className="px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer transition-all" style={{ backgroundColor: residentStatus === status.id ? '#FFFFFF' : 'transparent', color: residentStatus === status.id ? '#065F46' : '#64748B', boxShadow: residentStatus === status.id ? '0 1px 2px rgba(15,23,42,0.08)' : 'none' }}>{status.label}</button>)}</div>{residentActionError && <p className="text-xs font-medium" style={{ color: '#B91C1C' }}>{residentActionError}</p>}</div>
+            {filteredResidents.length === 0 ? <div className="rounded-xl p-10 text-center" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Users size={30} className="mx-auto mb-3" style={{ color: '#CBD5E1' }} /><p className="text-sm" style={{ color: '#475569' }}>No hay residentes en esta vista.</p></div> : <>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">{pageResidents.map((resident) => <div key={resident.id} onClick={() => setSelectedResident(resident)} className="rounded-xl p-5 cursor-pointer transition-all hover:shadow-md" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: resident.borrado_at ? '#FEF2F2' : '#ECFDF5' }}><User size={21} style={{ color: resident.borrado_at ? '#DC2626' : '#047857' }} /></div><div className="min-w-0"><p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>{resident.nombre} {resident.apellidos}</p><p className="text-xs" style={{ color: '#047857' }}>{resident.codigo || 'Sin código'}</p><span className="mt-0.5 inline-block text-xs px-2 py-0.5 rounded-md font-medium" style={{ backgroundColor: resident.borrado_at ? '#FEF2F2' : resident.activo ? '#F0FDF4' : '#FFF7ED', color: resident.borrado_at ? '#DC2626' : resident.activo ? '#16A34A' : '#C2410C' }}>{resident.borrado_at ? 'Borrado' : resident.activo ? 'Activo' : 'Inactivo'}</span></div></div><div className="flex items-center gap-1 flex-shrink-0">{moduleCanEdit && resident.borrado_at ? <button type="button" title="Restaurar expediente" aria-label="Restaurar expediente" onClick={(event) => { event.stopPropagation(); requestRestoreResident(resident); }} className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}><RotateCcw size={13} />Restaurar</button> : moduleCanEdit && !resident.borrado_at && <><button type="button" title={resident.activo ? 'Marcar como inactivo' : 'Marcar como activo'} aria-label={resident.activo ? 'Marcar como inactivo' : 'Marcar como activo'} disabled={residentActionId === resident.id} onClick={(event) => { event.stopPropagation(); handleToggleResidentActivo(resident); }} className="p-1.5 rounded-lg cursor-pointer transition-colors disabled:opacity-50 hover:bg-slate-100">{resident.activo ? <ToggleRight size={19} style={{ color: '#16A34A' }} /> : <ToggleLeft size={19} style={{ color: '#C2410C' }} />}</button><button type="button" title="Enviar a la papelera" aria-label="Enviar expediente a la papelera" onClick={(event) => { event.stopPropagation(); deleteResident(resident); }} className="p-1.5 rounded-lg cursor-pointer transition-colors hover:bg-red-50"><Trash2 size={15} style={{ color: '#DC2626' }} /></button></>}<ChevronLeft size={16} className="rotate-180" style={{ color: '#CBD5E1' }} /></div></div><div className="mt-4 flex flex-wrap gap-2"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F0FDF4', color: '#166534' }}>{centerName(resident.centro_id)}</span>{resident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {resident.habitacion}</span>}</div></div>)}</div>
             {totalResidentPages > 1 && <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
               {Array.from({ length: totalResidentPages }, (_, index) => index + 1).map((pageNumber) => (
                 <button key={pageNumber} type="button" onClick={() => setResidentPage(pageNumber)} className="w-9 h-9 rounded-lg text-xs font-semibold cursor-pointer transition-all" style={{ backgroundColor: pageNumber === currentPage ? '#047857' : '#FFFFFF', color: pageNumber === currentPage ? '#FFFFFF' : '#475569', border: '1px solid ' + (pageNumber === currentPage ? '#047857' : '#E2E8F0') }}>{pageNumber}</button>
@@ -916,7 +979,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
           </div>
         ) : (
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={() => setSelectedResident(null)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #E2E8F0' }}><ChevronLeft size={14} />Volver a residentes</button><div className="flex items-center gap-2">{moduleCanEdit && <button onClick={() => { setDerivacionError(''); setShowDerivacion(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold cursor-pointer shadow-sm" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}><Ambulance size={15} />Derivación</button>}{moduleCanEdit && <button onClick={() => openResidentForm(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0369A1', border: '1px solid #BFDBFE' }}><Pencil size={14} />Editar ficha</button>}{moduleCanEdit && <button onClick={() => deleteResident(selectedResident)} className="p-2 rounded-lg cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Eliminar expediente"><Trash2 size={15} /></button>}</div></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={() => setSelectedResident(null)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#475569', border: '1px solid #E2E8F0' }}><ChevronLeft size={14} />Volver a residentes</button><div className="flex items-center gap-2">{moduleCanEdit && selectedResident.borrado_at ? <button onClick={() => requestRestoreResident(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }}><RotateCcw size={14} />Restaurar expediente</button> : moduleCanEdit && <><button onClick={() => handleToggleResidentActivo(selectedResident)} disabled={residentActionId === selectedResident.id} title={selectedResident.activo ? 'Marcar como inactivo' : 'Marcar como activo'} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#FFFFFF', color: selectedResident.activo ? '#C2410C' : '#16A34A', border: '1px solid #E2E8F0' }}>{selectedResident.activo ? <ToggleLeft size={14} /> : <ToggleRight size={14} />}{selectedResident.activo ? 'Marcar inactivo' : 'Marcar activo'}</button><button onClick={() => { setDerivacionError(''); setShowDerivacion(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold cursor-pointer shadow-sm" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}><Ambulance size={15} />Derivación</button><button onClick={() => openResidentForm(selectedResident)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0369A1', border: '1px solid #BFDBFE' }}><Pencil size={14} />Editar ficha</button><button onClick={() => deleteResident(selectedResident)} className="p-2 rounded-lg cursor-pointer" style={{ backgroundColor: '#FEF2F2', color: '#DC2626' }} title="Enviar a la papelera"><Trash2 size={15} /></button></>}</div></div>
             <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex flex-wrap items-center gap-4"><div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><User size={26} style={{ color: '#047857' }} /></div><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>{selectedResident.nombre} {selectedResident.apellidos}</h2><div className="flex flex-wrap gap-2 mt-1"><span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>{centerName(selectedResident.centro_id)}</span>{selectedResident.habitacion && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Habitación {selectedResident.habitacion}</span>}{selectedResident.dni && <span className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>DNI {selectedResident.dni}</span>}</div></div></div></div>
             {activeTab === 'residentes' ? <ResidentSummary resident={selectedResident} centerName={centerName(selectedResident.centro_id)} /> : activeTab === 'seguimiento_diario' ? <CrmResidenciasSeguimientoModule residentes={residentes} residentId={selectedResident.id} canEdit={moduleCanEdit} /> : activeTab === 'documentos' ? <CrmResidenciasDocumentosModule residenteId={selectedResident.id} canEdit={moduleCanEdit} /> : activePestana ? <RecordModule residentId={selectedResident.id} tab={activePestana} canEdit={moduleCanEdit} /> : null}
           </div>
@@ -928,6 +991,7 @@ export default function CrmResidenciasPanel({ email, onLogout, onNavigateEmploye
       {showResidentForm && <ResidentForm fields={residentFields} form={residentForm} setForm={setResidentForm} centros={centros} onClose={() => setShowResidentForm(false)} onSave={saveResident} saving={residentSaving} error={residentError} editing={Boolean(editingResident)} />}
       {showDerivacion && <DerivacionModal onClose={() => { if (!derivacionLoading) setShowDerivacion(false); }} onConfirm={handleCreateDerivacion} loading={derivacionLoading} error={derivacionError} />}
       {deleteResidentTarget && <DeleteResidentModal residentName={`${deleteResidentTarget.nombre} ${deleteResidentTarget.apellidos}`} loading={deleteLoading} error={deleteError} onClose={() => { if (!deleteLoading) setDeleteResidentTarget(null); }} onConfirm={handleConfirmDeleteResident} />}
+      {restoreResidentTarget && <RestoreResidentModal residentName={`${restoreResidentTarget.nombre} ${restoreResidentTarget.apellidos}`} loading={restoreLoading} error={restoreError} onClose={() => { if (!restoreLoading) setRestoreResidentTarget(null); }} onConfirm={handleConfirmRestoreResident} />}
     </div>
   );
 }
@@ -942,6 +1006,21 @@ function DeleteResidentModal({ residentName, loading, error, onClose, onConfirm 
         <div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce un PIN de la intranet" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /><p className="text-xs mt-1.5" style={{ color: '#64748B' }}>Puede ser el PIN de cualquier persona activa de la intranet.</p></div>
         {error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}
         <div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => onConfirm(pin)} disabled={loading || pin.length < 4} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <Trash2 size={14} />}{loading ? 'Eliminando...' : 'Confirmar eliminación'}</button></div>
+      </div>
+    </div>
+  </div>;
+}
+
+function RestoreResidentModal({ residentName, loading, error, onClose, onConfirm }: { residentName: string; loading: boolean; error: string; onClose: () => void; onConfirm: (pin: string) => void }) {
+  const [pin, setPin] = useState('');
+  return <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
+    <div className="w-full max-w-md rounded-2xl overflow-hidden shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+      <div className="px-5 py-4 flex items-center justify-between" style={{ backgroundColor: '#047857' }}><div className="flex items-center gap-3"><RotateCcw size={20} className="text-white" /><div><h3 className="font-bold text-white">Restaurar expediente</h3><p className="text-xs" style={{ color: '#D1FAE5' }}>Volverá a la lista de activos</p></div></div><button onClick={onClose} className="p-1.5 rounded-lg cursor-pointer" style={{ color: '#FFFFFF' }}><X size={17} /></button></div>
+      <div className="p-5 space-y-4">
+        <p className="text-sm leading-relaxed" style={{ color: '#334155' }}>Se restaurará el expediente de <strong>{residentName}</strong> con todos sus datos. Esta acción quedará registrada.</p>
+        <div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce un PIN de la intranet" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /><p className="text-xs mt-1.5" style={{ color: '#64748B' }}>Puede ser el PIN de cualquier persona activa de la intranet.</p></div>
+        {error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}
+        <div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => onConfirm(pin)} disabled={loading || pin.length < 4} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <RotateCcw size={14} />}{loading ? 'Restaurando...' : 'Confirmar restauración'}</button></div>
       </div>
     </div>
   </div>;

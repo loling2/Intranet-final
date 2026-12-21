@@ -23,6 +23,7 @@ function eventLabel(evento: string): string {
     residente_updated: 'Actualización',
     residente_status_changed: 'Cambio de estado',
     residente_deleted: 'Borrado',
+    residente_restored: 'Restaurado',
   };
   return labels[evento] ?? 'Actividad';
 }
@@ -30,7 +31,7 @@ function eventLabel(evento: string): string {
 function eventStyle(evento: string): { backgroundColor: string; color: string } {
   if (evento === 'residente_deleted') return { backgroundColor: '#FEF2F2', color: '#B91C1C' };
   if (evento === 'residente_status_changed') return { backgroundColor: '#FFF7ED', color: '#C2410C' };
-  if (evento === 'residente_created') return { backgroundColor: '#ECFDF5', color: '#047857' };
+  if (evento === 'residente_created' || evento === 'residente_restored') return { backgroundColor: '#ECFDF5', color: '#047857' };
   return { backgroundColor: '#EFF6FF', color: '#0369A1' };
 }
 

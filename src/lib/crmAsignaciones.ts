@@ -62,6 +62,16 @@ async function fetchPerfilesPorRol(rol: 'supervisor' | 'coordinador'): Promise<L
   }));
 }
 
+let perfilResidenciasId: string | null = null;
+
+async function fetchPerfilResidenciasId(): Promise<string | null> {
+  if (perfilResidenciasId) return perfilResidenciasId;
+  const { data, error } = await supabase.from('crm_residencias_perfiles').select('id').eq('codigo', 'crm-residencias').maybeSingle();
+  if (error || !data) return null;
+  perfilResidenciasId = (data as { id: string }).id;
+  return perfilResidenciasId;
+}
+
 export async function cargarCentrosPorTrabajador(): Promise<AsignacionesData> {
   const [empleados, centrosRes, asigRes] = await Promise.all([
     fetchEmpleadosActivos(),
@@ -126,5 +136,34 @@ export async function alternarCoordinadorSupervisor(supervisorId: string, coordi
   const { error } = activo
     ? await supabase.from('coordinador_supervisores').delete().eq('supervisor_id', supervisorId).eq('coordinador_id', coordinadorId)
     : await supabase.from('coordinador_supervisores').insert({ supervisor_id: supervisorId, coordinador_id: coordinadorId });
+  return !error;
+}
+
+export async function cargarRolesResidencias(): Promise<AsignacionesData> {
+  const perfilId = await fetchPerfilResidenciasId();
+  if (!perfilId) throw new Error('Perfil de CRM-Residencias no encontrado');
+  const [empleados, rolesRes, asigRes] = await Promise.all([
+    fetchEmpleadosActivos(),
+    supabase.from('crm_residencias_roles_profesionales').select('id, nombre').eq('perfil_id', perfilId).eq('activo', true).order('nombre'),
+    supabase.from('crm_residencias_usuario_roles').select('usuario_id, rol_profesional_id').eq('perfil_id', perfilId).eq('activo', true),
+  ]);
+  if (rolesRes.error) throw rolesRes.error;
+  if (asigRes.error) throw asigRes.error;
+  return {
+    izquierda: empleados,
+    derecha: ((rolesRes.data ?? []) as { id: string; nombre: string }[]).map((r) => ({ id: r.id, nombre: r.nombre })),
+    asignados: agrupar((asigRes.data ?? []) as Fila[], 'usuario_id', 'rol_profesional_id'),
+  };
+}
+
+export async function alternarRolResidencias(usuarioId: string, rolId: string, activo: boolean): Promise<boolean> {
+  const perfilId = await fetchPerfilResidenciasId();
+  if (!perfilId) return false;
+  // `activo` es el estado ANTES del cambio: true -> quitar, false -> poner.
+  const { error } = activo
+    ? await supabase.from('crm_residencias_usuario_roles').delete()
+        .eq('perfil_id', perfilId).eq('usuario_id', usuarioId).eq('rol_profesional_id', rolId)
+    : await supabase.from('crm_residencias_usuario_roles')
+        .insert({ perfil_id: perfilId, usuario_id: usuarioId, rol_profesional_id: rolId, activo: true });
   return !error;
 }

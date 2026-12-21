@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock, KeyRound, Save, Search } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import CrmAsignacionPanel from './CrmAsignacionPanel';
-import { alternarCentroTrabajador, cargarCentrosPorTrabajador } from '../lib/crmAsignaciones';
+import { alternarCentroTrabajador, alternarRolResidencias, cargarCentrosPorTrabajador, cargarRolesResidencias } from '../lib/crmAsignaciones';
 
 interface ProfessionalRole {
   id: string;

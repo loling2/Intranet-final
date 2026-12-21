@@ -1663,6 +1663,7 @@ export default function LoginPage() {
     if (sessionRoles.includes('rrhh') || sessionRoles.includes('rrhh_gerontalia')) profileOptions.push({ label: 'RRHH', view: 'rrhh', icon: Users, color: '#0369A1' });
     if (sessionRoles.includes('prevencion') || sessionRoles.includes('prevencion_gerontalia')) profileOptions.push({ label: 'Prevencion', view: 'prevencion', icon: ShieldCheck, color: '#059669' });
     if (sessionRoles.includes('supervisor') || sessionRoles.includes('supervisor_gerontalia')) profileOptions.push({ label: 'Supervisor', view: 'supervisor', icon: UserCog, color: '#7C3AED' });
+    if (sessionRoles.includes('coordinador') || sessionRoles.includes('coordinador_gerontalia')) profileOptions.push({ label: 'Coordinador', view: 'coordinador', icon: ClipboardCheck, color: '#0F766E' });
     if (sessionRoles.includes('administracion')) profileOptions.push({ label: 'Administracion', view: 'administracion', icon: Building2, color: '#2563EB' });
     if (sessionRoles.includes('calidad')) profileOptions.push({ label: 'Protocolos', view: 'calidad', icon: CheckCircle2, color: '#0369A1' });
     if (sessionRoles.includes('formacion')) profileOptions.push({ label: 'Formacion', view: 'formacion', icon: ClipboardCheck, color: '#0D9488' });
@@ -1731,7 +1732,14 @@ export default function LoginPage() {
     if (session.view === 'coordinador') {
       return (
         <AuthProvider>
-          <CoordinadorPanel email={session.email} onLogout={handleLogout} />
+          <SocietyProvider defaultSocietyId={session.activeSocietyId ?? undefined} lockedSocietyId={lockedSocietyId}>
+            <CoordinadorPanel
+              email={session.email}
+              onLogout={handleLogout}
+              availableProfiles={profileOptions}
+              onNavigateProfile={(v) => handleNavigate(v as AppView)}
+            />
+          </SocietyProvider>
         </AuthProvider>
       );
     }

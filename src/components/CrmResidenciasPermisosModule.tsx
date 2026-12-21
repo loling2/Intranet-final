@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Clock, KeyRound, Save, Search } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import CrmAsignacionPanel from './CrmAsignacionPanel';
+import { alternarCentroTrabajador, cargarCentrosPorTrabajador } from '../lib/crmAsignaciones';
 
 interface ProfessionalRole {
   id: string;
@@ -131,6 +133,20 @@ export default function CrmResidenciasPermisosModule() {
     <div className="space-y-5">
       <div className="flex items-start gap-3"><div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><KeyRound size={19} style={{ color: '#047857' }} /></div><div><h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>Permisos de CRM-Residencias</h2><p className="text-sm mt-1" style={{ color: '#64748B' }}>Selecciona un perfil profesional y decide qué pestañas puede ver y qué acciones puede realizar.</p></div></div>
       {error && <p className="text-xs" style={{ color: '#B91C1C' }}>{error}</p>}
+      <div className="rounded-xl p-5" style={{ backgroundColor: '#F0FDFA', border: '1px solid #99F6E4' }}>
+        <h3 className="text-base font-bold" style={{ color: '#134E4A' }}>Visibilidad de residentes por centro</h3>
+        <p className="text-sm mt-1 mb-4" style={{ color: '#0F766E' }}>Asigna a cada empleado los centros cuyos residentes podrá consultar en CRM-Residencias. Esta asignación es la misma que se utiliza en CRM.</p>
+        <CrmAsignacionPanel
+          titulo="Asignación de centros"
+          descripcion="Activa los centros cuyos residentes podrá consultar cada empleado."
+          tituloIzquierda="Empleados"
+          tituloDerecha="Centros"
+          textoVacioIzquierda="No hay empleados que coincidan"
+          unidad={{ singular: 'centro', plural: 'centros' }}
+          cargar={cargarCentrosPorTrabajador}
+          alternar={alternarCentroTrabajador}
+        />
+      </div>
       <div className="flex flex-wrap gap-2">{roles.map((role) => <button type="button" key={role.id} onClick={() => setSelectedRoleId(role.id)} className="px-3 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: selectedRoleId === role.id ? '#047857' : '#FFFFFF', color: selectedRoleId === role.id ? '#FFFFFF' : '#475569', border: `1px solid ${selectedRoleId === role.id ? '#047857' : '#E2E8F0'}` }}>{role.nombre}</button>)}</div>
       <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><Search size={15} style={{ color: '#94A3B8' }} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar pestaña..." className="flex-1 bg-transparent outline-none text-sm" style={{ color: '#0F172A' }} /></div>
       <div className="space-y-5">{Object.entries(SECTION_LABELS).map(([section, label]) => { const tabs = visibleTabs.filter((tab) => tab.seccion === section); if (tabs.length === 0) return null; return <section key={section}><h3 className="text-xs font-bold uppercase tracking-wide mb-2" style={{ color: '#64748B' }}>{label}</h3><div className="rounded-xl overflow-hidden" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>{tabs.map((tab) => { const permission = getPermission(tab.id); return <div key={tab.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between" style={{ borderBottom: '1px solid #F1F5F9' }}><span className="text-sm font-medium" style={{ color: '#0F172A' }}>{tab.nombre}</span><div className="flex flex-wrap gap-2">{ACTIONS.map((action) => { const active = permission[action.key]; const saveKey = `${tab.id}:${action.key}`; return <button type="button" key={action.key} onClick={() => toggle(tab, action.key)} disabled={saving === saveKey} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: active ? '#ECFDF5' : '#F8FAFC', color: active ? '#047857' : '#94A3B8', border: `1px solid ${active ? '#A7F3D0' : '#E2E8F0'}` }}>{active ? <Check size={12} /> : <span className="w-3" />}{action.label}{saving === saveKey && <Save size={11} className="animate-pulse" />}</button>; })}</div></div>; })}</div></section>; })}</div>

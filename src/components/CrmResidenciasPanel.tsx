@@ -133,7 +133,7 @@ function definitionForTab(key: string): RecordDefinition | null {
   const observations = (area: string): RecordDefinition => ({
     table: 'crm_residencias_observaciones',
     fixed: { seccion: area },
-    fields: [areaText('texto', 'Información y observaciones', true), text('autor_area', 'Profesional o área')],
+    fields: [areaText('texto', 'Información y observaciones', true)],
   });
   const valoraciones = (area: string): RecordDefinition => ({
     table: 'crm_residencias_valoraciones',
@@ -223,12 +223,16 @@ function RecordModule({ residentId, tab, canEdit }: { residentId: string; tab: C
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, unknown>>({});
+  const [showPin, setShowPin] = useState(false);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState('');
 
   const loadRows = useCallback(async () => {
     if (!definition) { setLoading(false); return; }
     setLoading(true);
     setError('');
     let query = supabase.from(definition.table).select('*').eq('residente_id', residentId);
+    if (definition.fixed?.seccion) query = query.eq('seccion', definition.fixed.seccion);
     if (definition.singleton) query = query.limit(1);
     else query = query.order('created_at', { ascending: false });
     const { data, error: queryError } = await query;
@@ -257,6 +261,11 @@ function RecordModule({ residentId, tab, canEdit }: { residentId: string; tab: C
     if (!definition || !canEdit) return;
     const missing = definition.fields.find((field) => field.required && !String(form[field.key] ?? '').trim());
     if (missing) { setError(`Completa el campo «${missing.label}».`); return; }
+    if (definition.table === 'crm_residencias_observaciones') {
+      setShowPin(true);
+      setPinError('');
+      return;
+    }
     setSaving(true);
     setError('');
     const payload: Record<string, unknown> = { residente_id: residentId, ...definition.fixed };
@@ -272,6 +281,35 @@ function RecordModule({ residentId, tab, canEdit }: { residentId: string; tab: C
     if (result.error) setError('No se pudo guardar la información. Revisa tus permisos e inténtalo de nuevo.');
     else { setShowForm(false); await loadRows(); }
     setSaving(false);
+  };
+
+  const handleConfirmObservationPin = async (pin: string) => {
+    if (!definition) return;
+    const texto = String(form.texto ?? '').trim();
+    if (!texto) { setPinError('Escribe la anotación antes de guardar.'); return; }
+    setPinLoading(true);
+    setPinError('');
+    const { data, error } = await supabase.rpc('crm_residencias_guardar_observacion', {
+      p_residente_id: residentId,
+      p_seccion: definition.fixed?.seccion ?? 'general',
+      p_texto: texto,
+      p_pin: pin,
+      p_observacion_id: editingId,
+    });
+    const result = (data as { success: boolean; error_code: string }[] | null)?.[0];
+    if (error || !result?.success) {
+      const serverMessage = error?.message ?? result?.error_code ?? '';
+      const message = serverMessage.includes('PIN_INCORRECTO') ? 'El PIN no es válido o no está activo en la intranet.' : serverMessage.includes('NOT_AUTHORIZED') || serverMessage.includes('AUTH_REQUIRED') ? 'No tienes permiso para guardar anotaciones en esta pestaña.' : 'No se pudo guardar la anotación. Inténtalo de nuevo.';
+      console.error('CRM-Residencias observation save failed', serverMessage);
+      setPinError(message);
+      setPinLoading(false);
+      return;
+    }
+    setPinLoading(false);
+    setShowPin(false);
+    setShowForm(false);
+    setEditingId(null);
+    await loadRows();
   };
 
   const handleDelete = async (id: string) => {
@@ -316,13 +354,35 @@ function RecordModule({ residentId, tab, canEdit }: { residentId: string; tab: C
                   return <div key={field.key}><p className="text-[11px] font-medium" style={{ color: '#94A3B8' }}>{field.label}</p><p className="text-sm whitespace-pre-wrap" style={{ color: '#334155' }}>{field.type === 'checkbox' ? 'Sí' : String(value)}</p></div>;
                 })}
               </div>
+              {definition.table === 'crm_residencias_observaciones' && (row.autor_area || row.fecha) && (
+                <div className="mt-3 pt-3 flex items-center justify-between gap-2" style={{ borderTop: '1px solid #E2E8F0' }}>
+                  <span className="text-xs font-medium truncate" style={{ color: '#475569' }}>{row.autor_area ? String(row.autor_area) : 'Sin autor registrado'}</span>
+                  {row.fecha && <span className="text-xs whitespace-nowrap" style={{ color: '#64748B' }}>{new Date(String(row.fecha)).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>}
+                </div>
+              )}
             </div>
           ))}
         </div>
       )}
       {showForm && <RecordForm definition={definition} tabName={tab.nombre} form={form} setForm={setForm} onClose={() => setShowForm(false)} onSave={handleSave} saving={saving} error={error} editing={Boolean(editingId)} />}
+      {showPin && <ObservationPinModal editing={Boolean(editingId)} loading={pinLoading} error={pinError} onClose={() => { if (!pinLoading) setShowPin(false); }} onConfirm={handleConfirmObservationPin} />}
     </div>
   );
+}
+
+function ObservationPinModal({ editing, loading, error, onClose, onConfirm }: { editing: boolean; loading: boolean; error: string; onClose: () => void; onConfirm: (pin: string) => void }) {
+  const [pin, setPin] = useState('');
+  return <div className="fixed inset-0 z-[125] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.55)' }}>
+    <div className="w-full max-w-md rounded-2xl overflow-hidden shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+      <div className="px-5 py-4 flex items-center justify-between" style={{ backgroundColor: '#047857' }}><div className="flex items-center gap-3"><Save size={20} className="text-white" /><div><h3 className="font-bold text-white">Confirmar con PIN</h3><p className="text-xs" style={{ color: '#D1FAE5' }}>{editing ? 'Se actualizará la anotación' : 'Se registrará la anotación'}</p></div></div><button onClick={onClose} className="p-1.5 rounded-lg cursor-pointer" style={{ color: '#FFFFFF' }}><X size={17} /></button></div>
+      <div className="p-5 space-y-4">
+        <p className="text-sm leading-relaxed" style={{ color: '#334155' }}>Al confirmar, la anotación se guardará con el <strong>nombre del titular del PIN</strong>, la fecha y la hora actuales.</p>
+        <div><label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de fichaje</label><input autoFocus type="password" inputMode="numeric" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Introduce un PIN de la intranet" className="w-full rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.35em] outline-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A', backgroundColor: '#F8FAFC' }} /><p className="text-xs mt-1.5" style={{ color: '#64748B' }}>Puede ser el PIN de cualquier persona activa de la intranet.</p></div>
+        {error && <div className="rounded-lg px-3 py-2 text-xs" style={{ color: '#B91C1C', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>{error}</div>}
+        <div className="flex justify-end gap-2"><button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => onConfirm(pin)} disabled={loading || pin.length < 4} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}>{loading ? <Clock size={14} className="animate-spin" /> : <Save size={14} />}{loading ? 'Guardando...' : 'Guardar anotación'}</button></div>
+      </div>
+    </div>
+  </div>;
 }
 
 function RecordForm({ definition, tabName, form, setForm, onClose, onSave, saving, error, editing }: { definition: RecordDefinition; tabName: string; form: Record<string, unknown>; setForm: (next: Record<string, unknown>) => void; onClose: () => void; onSave: () => void; saving: boolean; error: string; editing: boolean }) {

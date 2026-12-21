@@ -210,7 +210,7 @@ function formatInputValue(value: unknown, field: FieldDef): string | number | bo
 }
 
 function RecordModule({ residentId, tab, canEdit }: { residentId: string; tab: CrmResidenciasPestana; canEdit: boolean }) {
-  const definition = definitionForTab(tab.clave);
+  const definition = useMemo(() => definitionForTab(tab.clave), [tab.clave]);
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);

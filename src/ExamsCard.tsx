@@ -190,7 +190,7 @@ export default function ExamsCard({ exams, theme }: Props) {
             const fechaAprobacion = new Date().toISOString();
             const { data: existingCert, error: certLookupError } = await supabase
               .from('certificados_examenes')
-              .select('id')
+              .select('id, codigo_verificacion')
               .eq('usuario_id', user.id)
               .eq('examen_id', activeExam.examenId)
               .maybeSingle();
@@ -236,7 +236,7 @@ export default function ExamsCard({ exams, theme }: Props) {
                 nombreEmpresa = society?.nombre ?? nombreEmpresa;
                 logoDataUrl = societyLogo;
               }
-              const codigoVerificacion = `CSV-${certificateId.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
+              const codigoVerificacion = existingCert?.codigo_verificacion ?? `CSV-${certificateId.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
               generateCertificatePDF({
                 nombreEmpleado: emp.nombre ?? 'Empleado',
                 dniEmpleado: emp.dni ?? null,

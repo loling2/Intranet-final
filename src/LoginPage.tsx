@@ -3102,7 +3102,7 @@ useEffect(() => {
 
       const { data: certs } = await supabase
         .from('certificados_examenes')
-        .select('id, examen_id, fecha_emision, examenes ( nombre, descripcion )')
+        .select('id, examen_id, fecha_emision, codigo_verificacion, examenes ( nombre, descripcion )')
         .eq('usuario_id', resolvedUserId)
         .order('fecha_emision', { ascending: false });
       const mappedCerts: Certificate[] = (certs ?? []).map((c: any) => ({
@@ -3112,7 +3112,7 @@ useEffect(() => {
         category: 'Formacion',
         date: c.fecha_emision ? new Date(c.fecha_emision).toLocaleDateString('es-ES') : '-',
         expiryDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toLocaleDateString('es-ES'),
-        code: c.id.slice(0, 8).toUpperCase(),
+        code: c.codigo_verificacion ?? c.id.slice(0, 8).toUpperCase(),
       }));
       setRealCertificates(mappedCerts);
     })();

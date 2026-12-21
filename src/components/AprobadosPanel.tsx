@@ -9,6 +9,7 @@ interface Curso {
   nombre: string;
   duracion_estimada: string | null;
   certificado_contenidos: string | null;
+  examen_id: string | null;
 }
 
 interface Empleado {
@@ -16,6 +17,7 @@ interface Empleado {
   nombre: string;
   dni: string | null;
   id_sociedad: string | null;
+  user_id: string | null;
 }
 
 interface Asignacion {
@@ -60,7 +62,7 @@ export default function AprobadosPanel(): JSX.Element {
   const loadCursos = useCallback(async (): Promise<void> => {
     setLoading(true);
     const [{ data: courseData, error: courseError }, { data: societyData }] = await Promise.all([
-      supabase.from('moodle_cursos').select('id, nombre, duracion_estimada, certificado_contenidos').order('nombre'),
+      supabase.from('moodle_cursos').select('id, nombre, duracion_estimada, certificado_contenidos, examen_id').order('nombre'),
       supabase.from('sociedades').select('id, nombre').order('nombre'),
     ]);
     if (courseError) setError(courseError.message);
@@ -85,7 +87,7 @@ export default function AprobadosPanel(): JSX.Element {
     }
     const employeeIds = (assignmentData ?? []).map((assignment) => assignment.empleado_id);
     const { data: employeeData, error: employeeError } = employeeIds.length > 0
-      ? await supabase.from('empleados').select('id, nombre, dni, id_sociedad').in('id', employeeIds)
+      ? await supabase.from('empleados').select('id, nombre, dni, id_sociedad, user_id').in('id', employeeIds)
       : { data: [], error: null };
     if (employeeError) setError(employeeError.message);
     const employeeMap = new Map<string, Empleado>((employeeData ?? []).map((employee) => [employee.id, employee]));
@@ -111,6 +113,16 @@ export default function AprobadosPanel(): JSX.Element {
     setError('');
     const society = sociedades.find((item) => item.id === row.empleado?.id_sociedad);
     const logoDataUrl = row.empleado.id_sociedad ? await getSocietyLogoDataUrl(row.empleado.id_sociedad) : null;
+    let codigoVerificacion = createVerificationCode(row.id, selectedCurso.id, row.empleado.id);
+    if (selectedCurso.examen_id && row.empleado.user_id) {
+      const { data: certRow } = await supabase
+        .from('certificados_examenes')
+        .select('codigo_verificacion')
+        .eq('usuario_id', row.empleado.user_id)
+        .eq('examen_id', selectedCurso.examen_id)
+        .maybeSingle();
+      if (certRow?.codigo_verificacion) codigoVerificacion = certRow.codigo_verificacion;
+    }
     const customTopics = (selectedCurso.certificado_contenidos ?? '').split(/\r?\n/).map((topic) => topic.trim()).filter(Boolean);
     let topics = customTopics;
     if (topics.length === 0) {
@@ -132,7 +144,7 @@ export default function AprobadosPanel(): JSX.Element {
       temas: topics,
       nombreEmpresa: society?.nombre ?? 'Empresa',
       logoDataUrl,
-      codigoVerificacion: createVerificationCode(row.id, selectedCurso.id, row.empleado.id),
+      codigoVerificacion,
     });
     setDownloadingId(null);
   };

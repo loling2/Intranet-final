@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Download, AlertTriangle } from 'lucide-react';
+import { Award, Download, AlertTriangle, Search, Loader2 } from 'lucide-react';
 import { SocietyTheme } from './themes';
 import { Certificate } from './mockData';
 import { supabase } from './supabaseClient';
@@ -20,8 +20,78 @@ const categoryColors: Record<string, { bg: string; text: string; border: string 
   Legal: { bg: '#F5F3FF', text: '#7C3AED', border: '#DDD6FE' },
 };
 
+interface CertificadoEncontrado {
+  nombre_empleado: string;
+  dni: string | null;
+  nombre_curso: string | null;
+  duracion_curso: string | null;
+  fecha_emision: string;
+  codigo: string;
+  puntuacion: number | null;
+  sociedad_nombre: string | null;
+  id_sociedad: string | null;
+  curso_id: string | null;
+  contenidos: string | null;
+}
+
 export default function CertificatesCard({ certificates, theme, userId }: Props) {
   const [downloadError, setDownloadError] = useState('');
+  const [codigoBuscado, setCodigoBuscado] = useState('');
+  const [buscando, setBuscando] = useState(false);
+  const [certificadoEncontrado, setCertificadoEncontrado] = useState<CertificadoEncontrado | null>(null);
+  const [busquedaError, setBusquedaError] = useState('');
+
+  const handleBuscarCsv = async () => {
+    setBusquedaError('');
+    setCertificadoEncontrado(null);
+    if (!codigoBuscado.trim()) {
+      setBusquedaError('Introduce un codigo CSV para buscar.');
+      return;
+    }
+    setBuscando(true);
+    const { data, error } = await supabase.rpc('buscar_certificado_por_csv', { p_codigo: codigoBuscado.trim() });
+    setBuscando(false);
+    if (error) {
+      setBusquedaError('No se pudo realizar la busqueda. Inténtalo de nuevo.');
+      return;
+    }
+    const resultado = (data ?? []).at(0) as CertificadoEncontrado | undefined;
+    if (!resultado) {
+      setBusquedaError('El certificado no existe.');
+      return;
+    }
+    setCertificadoEncontrado(resultado);
+  };
+
+  const handleDescargarEncontrado = async (resultado: CertificadoEncontrado) => {
+    setBusquedaError('');
+    try {
+      const customTopics = (resultado.contenidos ?? '').split(/\r?\n/).map((topic) => topic.trim()).filter(Boolean);
+      let topics = customTopics;
+      if (topics.length === 0 && resultado.curso_id) {
+        const { data: mods } = await supabase.from('moodle_modulos').select('titulo').eq('curso_id', resultado.curso_id).order('orden', { ascending: true });
+        topics = (mods ?? []).map((mod: { titulo: string }) => mod.titulo).filter(Boolean);
+      }
+      let logoDataUrl: string | null = null;
+      if (resultado.id_sociedad) {
+        logoDataUrl = await getSocietyLogoDataUrl(resultado.id_sociedad);
+      }
+      generateCertificatePDF({
+        nombreEmpleado: resultado.nombre_empleado,
+        dniEmpleado: resultado.dni,
+        nombreCurso: resultado.nombre_curso ?? 'Curso',
+        duracionCurso: resultado.duracion_curso,
+        fechaAprobacion: resultado.fecha_emision,
+        puntuacion: resultado.puntuacion ?? 100,
+        temas: topics,
+        nombreEmpresa: resultado.sociedad_nombre ?? 'Empresa',
+        logoDataUrl,
+        codigoVerificacion: resultado.codigo,
+      });
+    } catch {
+      setBusquedaError('No se pudo preparar el diploma. Inténtalo de nuevo.');
+    }
+  };
 
   const handleDownload = async (cert: Certificate) => {
     setDownloadError('');
@@ -36,7 +106,7 @@ export default function CertificatesCard({ certificates, theme, userId }: Props)
       if (empError) throw empError;
       const { data: certRow, error: certError } = await supabase
         .from('certificados_examenes')
-        .select('examen_id')
+        .select('examen_id, codigo_verificacion')
         .eq('usuario_id', targetUserId)
         .eq('id', cert.id)
         .maybeSingle();
@@ -74,7 +144,7 @@ export default function CertificatesCard({ certificates, theme, userId }: Props)
         nombreEmpresa = society?.nombre ?? nombreEmpresa;
         logoDataUrl = societyLogo;
       }
-      const codigoVerificacion = `CSV-${cert.code.replace(/[^A-Za-z0-9]/g, '').toUpperCase().padEnd(26, '0').slice(0, 26)}`;
+      const codigoVerificacion = certRow.codigo_verificacion ?? cert.code;
       generateCertificatePDF({
         nombreEmpleado: emp?.nombre ?? 'Empleado',
         dniEmpleado: emp?.dni ?? null,
@@ -129,6 +199,63 @@ export default function CertificatesCard({ certificates, theme, userId }: Props)
           <p className="text-xs" style={{ color: '#B91C1C' }}>{downloadError}</p>
         </div>
       )}
+
+      {/* Buscador por codigo CSV */}
+      <div className="mb-6 rounded-2xl p-4" style={{ backgroundColor: theme.bgCard, border: `1px solid ${theme.border}` }}>
+        <div className="flex items-center gap-2 mb-3">
+          <Search size={15} style={{ color: theme.primary }} />
+          <h4 className="text-sm font-semibold" style={{ color: theme.textPrimary }}>Buscar certificado por codigo CSV</h4>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            value={codigoBuscado}
+            onChange={(event) => setCodigoBuscado(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') void handleBuscarCsv(); }}
+            placeholder="CSV-XXXXXXXXXXXXXXXXXXXXXXXXXX"
+            className="flex-1 px-3 py-2 rounded-xl text-xs font-mono outline-none"
+            style={{ border: `1px solid ${theme.border}`, color: theme.textPrimary, backgroundColor: theme.bg }}
+          />
+          <button
+            onClick={() => void handleBuscarCsv()}
+            disabled={buscando}
+            className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition-all duration-200 disabled:opacity-60"
+            style={{ backgroundColor: theme.primary, color: '#FFFFFF' }}
+          >
+            {buscando ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />}
+            Buscar
+          </button>
+        </div>
+        {busquedaError && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl px-3 py-2" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>
+            <AlertTriangle size={13} style={{ color: '#DC2626' }} />
+            <p className="text-xs" style={{ color: '#B91C1C' }}>{busquedaError}</p>
+          </div>
+        )}
+        {certificadoEncontrado && (
+          <div className="mt-3 rounded-xl p-4" style={{ backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+            <div className="flex items-start justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Award size={16} style={{ color: '#16A34A' }} />
+                  <p className="text-sm font-semibold" style={{ color: '#0F172A' }}>{certificadoEncontrado.nombre_empleado}</p>
+                </div>
+                <p className="text-xs mt-1" style={{ color: '#475569' }}>{certificadoEncontrado.nombre_curso ?? 'Curso no disponible'}</p>
+                <p className="text-xs mt-0.5" style={{ color: '#64748B' }}>
+                  Emitido el {new Date(certificadoEncontrado.fecha_emision).toLocaleDateString('es-ES')} · Codigo {certificadoEncontrado.codigo}
+                </p>
+              </div>
+              <button
+                onClick={() => void handleDescargarEncontrado(certificadoEncontrado)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 flex-shrink-0"
+                style={{ backgroundColor: '#0D9488', color: '#FFFFFF' }}
+              >
+                <Download size={12} />
+                Descargar certificado
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {certificates.map((cert) => {

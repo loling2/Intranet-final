@@ -176,15 +176,15 @@ export default function ExamsCard({ exams, theme }: Props) {
         const { data: emp } = await supabase.from('empleados').select('id, nombre, dni, id_sociedad').eq('user_id', user.id).maybeSingle();
         if (emp?.id) {
           const passed = score >= 60;
-          const { data: current } = await supabase.from('examen_asignaciones')
-            .select('intentos').eq('examen_id', activeExam.examenId).eq('empleado_id', emp.id).maybeSingle();
-          const nuevosIntentos = (current?.intentos ?? 0) + 1;
-          await supabase.from('examen_asignaciones').update({
-            estado: passed ? 'completado' : 'suspendido',
-            puntuacion: score,
-            intentos: nuevosIntentos,
-            fecha_aprobacion: passed ? new Date().toISOString() : null,
-          }).eq('examen_id', activeExam.examenId).eq('empleado_id', emp.id);
+          const { error: resultadoError } = await supabase.rpc('registrar_resultado_examen', {
+            p_examen_id: activeExam.examenId,
+            p_puntuacion: score,
+            p_aprobado: passed,
+          });
+          if (resultadoError) {
+            setExamError('No se pudo registrar el resultado del examen.');
+            return;
+          }
 
           if (passed) {
             const fechaAprobacion = new Date().toISOString();

@@ -116,10 +116,18 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
             <p className="text-white/60 text-xs hidden sm:block">{email}</p>
           </div>
         </div>
-        <button onClick={onLogout} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-opacity hover:opacity-80"
-          style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.2)' }}>
-          <LogOut size={14} /> Salir
-        </button>
+        <div className="flex items-center gap-2">
+          {onNavigateProfile && (
+            <button onClick={() => onNavigateProfile('crm')} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-opacity hover:opacity-80"
+              style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.2)' }}>
+              <Users size={14} /> CRM
+            </button>
+          )}
+          <button onClick={onLogout} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer transition-opacity hover:opacity-80"
+            style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.2)' }}>
+            <LogOut size={14} /> Salir
+          </button>
+        </div>
       </header>
 
       <main className="max-w-4xl mx-auto p-6 space-y-8">

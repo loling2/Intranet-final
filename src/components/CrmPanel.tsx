@@ -104,6 +104,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [isAdmin, setIsAdmin] = useState(false);
   const [isGestor, setIsGestor] = useState(false);
   const [canManageResidents, setCanManageResidents] = useState(false);
+  const [tieneCentrosAsignados, setTieneCentrosAsignados] = useState(false);
   const [pestanasPermitidas, setPestanasPermitidas] = useState<string[] | null>(null);
 
   // Usuarios
@@ -175,6 +176,8 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
             setCanManageResidents(RESIDENT_MANAGER_ROLES.some((role) => roles.has(role)));
             fetchCrmPestanasPermitidas(uid).then(setPestanasPermitidas);
             supabase.rpc('crm_es_gestor').then(({ data: gestor }) => setIsGestor(gestor === true));
+            supabase.from('crm_usuario_centros').select('centro_id').eq('user_id', uid)
+              .then(({ data: centrosUsuario }) => setTieneCentrosAsignados((centrosUsuario ?? []).length > 0));
           });
       }
     });
@@ -582,7 +585,7 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
                       style={{ backgroundColor: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }}>
                       <FileText size={14} />Añadir nota
                     </button>
-                    {(isAdmin || isGestor) && (
+                    {(isAdmin || isGestor || tieneCentrosAsignados) && (
                       <button onClick={openNewUsuario}
                         className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all"
                         style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>

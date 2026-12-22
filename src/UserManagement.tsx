@@ -588,20 +588,22 @@ function EditUserModal({ user, onClose, onSaved, currentUserRole }: EditUserModa
 
             <div>
               <p className="text-xs font-medium mb-1" style={{ color: '#94A3B8' }}>Perfiles de acceso</p>
-              <p className="text-xs mb-2" style={{ color: '#CBD5E1' }}>El perfil Empleado esta siempre activo.</p>
+              <p className="text-xs mb-2" style={{ color: '#CBD5E1' }}>El perfil Empleado esta siempre activo. El perfil CRM esta activo cuando la cuenta esta activa.</p>
               <div className="flex flex-wrap gap-2">
                 {availableRoles.map((r) => {
                   const rCol = ROLE_COLORS[r];
-                  const isActive = selectedRoles.has(r);
                   const isEmployee = r === 'employee';
+                  const isCrm = r === 'crm';
+                  const isActive = selectedRoles.has(r) || (isCrm && activo);
                   return (
-                    <button key={r} onClick={() => toggleRole(r)} disabled={isEmployee}
+                    <button key={r} onClick={() => toggleRole(r)} disabled={isEmployee || isCrm}
+                      title={isCrm ? 'CRM esta activo cuando la cuenta esta activa' : undefined}
                       className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all duration-150"
                       style={{
                         backgroundColor: isActive ? rCol.bg : 'transparent',
                         color: isActive ? rCol.text : '#94A3B8',
                         borderColor: isActive ? rCol.border : '#E2E8F0',
-                        cursor: isEmployee ? 'default' : 'pointer',
+                        cursor: isEmployee || isCrm ? 'default' : 'pointer',
                       }}>
                       {isActive && <CheckCircle2 size={11} />}
                       {rCol.label}

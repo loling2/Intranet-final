@@ -73,17 +73,48 @@ async function fetchPerfilResidenciasId(): Promise<string | null> {
 }
 
 export async function cargarCentrosPorTrabajador(): Promise<AsignacionesData> {
-  const [empleados, centrosRes, asigRes] = await Promise.all([
+  const { data: authData } = await supabase.auth.getUser();
+  const userId = authData.user?.id;
+  if (!userId) throw new Error('Sesión no disponible');
+
+  const [{ data: profile, error: profileError }, empleados, centrosRes, asigRes] = await Promise.all([
+    supabase.from('user_profiles').select('role, roles').eq('id', userId).maybeSingle(),
     fetchEmpleadosActivos(),
     supabase.from('centros').select('id, nombre').order('nombre'),
     supabase.from('crm_usuario_centros').select('user_id, centro_id'),
   ]);
+  if (profileError) throw profileError;
   if (centrosRes.error) throw centrosRes.error;
   if (asigRes.error) throw asigRes.error;
+
+  const asignaciones = (asigRes.data ?? []) as Fila[];
+  const roles = new Set([profile?.role, ...((profile?.roles as string[] | null) ?? [])].filter(Boolean));
+  const alcanceGlobal = roles.has('admin') || roles.has('rrhh');
+  let empleadosVisibles = empleados;
+  let centrosVisibles = (centrosRes.data ?? []) as { id: string; nombre: string }[];
+  let asignacionesVisibles = asignaciones;
+
+  if (!alcanceGlobal) {
+    const { data: relaciones, error: relacionesError } = await supabase
+      .from('coordinador_supervisores')
+      .select('supervisor_id')
+      .eq('coordinador_id', userId);
+    if (relacionesError) throw relacionesError;
+
+    const propietariosPermitidos = new Set<string>([userId, ...((relaciones ?? []) as { supervisor_id: string }[]).map((row) => row.supervisor_id)]);
+    const centrosPermitidos = new Set(
+      asignaciones.filter((row) => propietariosPermitidos.has(row.user_id)).map((row) => row.centro_id),
+    );
+    asignacionesVisibles = asignaciones.filter((row) => centrosPermitidos.has(row.centro_id));
+    const usuariosVisibles = new Set(asignacionesVisibles.map((row) => row.user_id));
+    empleadosVisibles = empleados.filter((empleado) => usuariosVisibles.has(empleado.id));
+    centrosVisibles = centrosVisibles.filter((centro) => centrosPermitidos.has(centro.id));
+  }
+
   return {
-    izquierda: empleados,
-    derecha: ((centrosRes.data ?? []) as { id: string; nombre: string }[]).map((c) => ({ id: c.id, nombre: c.nombre })),
-    asignados: agrupar((asigRes.data ?? []) as Fila[], 'user_id', 'centro_id'),
+    izquierda: empleadosVisibles,
+    derecha: centrosVisibles.map((c) => ({ id: c.id, nombre: c.nombre })),
+    asignados: agrupar(asignacionesVisibles, 'user_id', 'centro_id'),
   };
 }
 

@@ -19,13 +19,14 @@ const SECCIONES: { id: SeccionId; label: string }[] = [
   { id: 'empleado', label: 'Empleado' },
 ];
 
-export default function CrmAsignacionesTabs() {
+export default function CrmAsignacionesTabs({ scopeRole = 'global' }: { scopeRole?: 'global' | 'supervisor' | 'coordinador' }) {
   const [seccion, setSeccion] = useState<SeccionId>('empleado');
+  const secciones = scopeRole === 'global' ? SECCIONES : SECCIONES.filter((section) => section.id === 'empleado');
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 p-1 rounded-xl w-fit" style={{ backgroundColor: '#F1F5F9' }}>
-        {SECCIONES.map((s) => {
+        {secciones.map((s) => {
           const activa = s.id === seccion;
           return (
             <button key={s.id} onClick={() => setSeccion(s.id)}

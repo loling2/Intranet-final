@@ -70,9 +70,9 @@ const CRM_TABS: { id: CrmTab; label: string; icon: typeof Users }[] = [
   { id: 'logs', label: 'Logs', icon: ScrollText },
 ];
 
-function tabVisible(id: CrmTab, permitidas: string[], gestor: boolean, admin: boolean): boolean {
+function tabVisible(id: CrmTab, permitidas: string[], puedeGestionarPermisos: boolean, admin: boolean): boolean {
   if (id === 'logs') return admin;
-  return permitidas.includes(id) || (id === 'permisos' && gestor);
+  return permitidas.includes(id) || (id === 'permisos' && puedeGestionarPermisos);
 }
 
 const RESIDENT_MANAGER_ROLES = [
@@ -103,6 +103,8 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
   const [currentUserNombre, setCurrentUserNombre] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [isGestor, setIsGestor] = useState(false);
+  const [canManagePermissions, setCanManagePermissions] = useState(false);
+  const [currentUserRoles, setCurrentUserRoles] = useState<string[]>([]);
   const [canManageResidents, setCanManageResidents] = useState(false);
   const [tieneCentrosAsignados, setTieneCentrosAsignados] = useState(false);
   const [pestanasPermitidas, setPestanasPermitidas] = useState<string[] | null>(null);
@@ -173,9 +175,11 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
             setCurrentUserNombre(nombre);
             setNotaAutor(nombre);
             setIsAdmin(roles.has('admin'));
+            setCurrentUserRoles([...roles]);
             setCanManageResidents(RESIDENT_MANAGER_ROLES.some((role) => roles.has(role)));
             fetchCrmPestanasPermitidas(uid).then(setPestanasPermitidas);
             supabase.rpc('crm_es_gestor').then(({ data: gestor }) => setIsGestor(gestor === true));
+            supabase.rpc('crm_puede_gestionar_permisos').then(({ data: puedeGestionar }) => setCanManagePermissions(puedeGestionar === true));
             supabase.from('crm_usuario_centros').select('centro_id').eq('user_id', uid)
               .then(({ data: centrosUsuario }) => setTieneCentrosAsignados((centrosUsuario ?? []).length > 0));
           });
@@ -185,10 +189,10 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
 
   useEffect(() => {
     if (!pestanasPermitidas) return;
-    if (tabVisible(activeTab, pestanasPermitidas, isGestor, isAdmin)) return;
-    const primera = CRM_TABS.find((t) => tabVisible(t.id, pestanasPermitidas, isGestor, isAdmin));
+    if (tabVisible(activeTab, pestanasPermitidas, canManagePermissions, isAdmin)) return;
+    const primera = CRM_TABS.find((t) => tabVisible(t.id, pestanasPermitidas, canManagePermissions, isAdmin));
     if (primera) setActiveTab(primera.id);
-  }, [pestanasPermitidas, isGestor, activeTab]);
+  }, [pestanasPermitidas, canManagePermissions, isAdmin, activeTab]);
 
   const loadCentros = useCallback(async () => {
     const { data } = await supabase.from('centros').select('id, nombre').order('nombre');
@@ -549,14 +553,14 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
             <select value={activeTab} onChange={(e) => { setActiveTab(e.target.value as CrmTab); setSelectedUsuario(null); }}
               className="flex-1 bg-transparent text-sm font-medium outline-none cursor-pointer" style={{ color: '#0F172A' }}>
-              {CRM_TABS.filter((t) => tabVisible(t.id, pestanasPermitidas ?? [], isGestor, isAdmin)).map((t) => (
+              {CRM_TABS.filter((t) => tabVisible(t.id, pestanasPermitidas ?? [], canManagePermissions, isAdmin)).map((t) => (
                 <option key={t.id} value={t.id}>{t.label}</option>
               ))}
             </select>
           </div>
         </div>
         <div className="hidden md:flex flex-wrap gap-1 p-1 rounded-xl mb-6 sm:mb-8" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-          {CRM_TABS.filter((t) => tabVisible(t.id, pestanasPermitidas ?? [], isGestor, isAdmin)).map((tab) => {
+          {CRM_TABS.filter((t) => tabVisible(t.id, pestanasPermitidas ?? [], canManagePermissions, isAdmin)).map((tab) => {
             const TabIcon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -916,7 +920,9 @@ export default function CrmPanel({ email, onLogout, onNavigateEmployee, availabl
 
         {/* === Tab: Permisos (gestores y puestos con el permiso activo) === */}
         {activeTab === 'permisos' && (
-          <CrmAsignacionesTabs />
+          <CrmAsignacionesTabs
+            scopeRole={currentUserRoles.includes('supervisor') ? 'supervisor' : currentUserRoles.includes('coordinador') ? 'coordinador' : 'global'}
+          />
         )}
 
         {activeTab === 'logs' && isAdmin && <CrmLogsModule />}

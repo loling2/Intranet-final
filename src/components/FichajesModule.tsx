@@ -1104,7 +1104,15 @@ const getGeolocation = (): Promise<{ lat: number; lon: number; text: string } | 
     );
   });
 
-export default function FichajesModule() {
+interface FichajesModuleProps {
+  // When defined, overrides the internal centro filter (used by the Coordinador
+  // panel, which provides its own multi-center switcher).
+  forcedCentro?: string;
+  // Limits the visible centers (and hides the sociedad/centro selects).
+  restrictedCentros?: { id: string; nombre: string }[];
+}
+
+export default function FichajesModule({ forcedCentro, restrictedCentros }: FichajesModuleProps) {
   const { profile } = useAuth();
   const [fichajes, setFichajes] = useState<Fichaje[]>([]);
   const [correcciones, setCorrecciones] = useState<CorreccionAprobada[]>([]);
@@ -1245,13 +1253,16 @@ export default function FichajesModule() {
     return true;
   };
 
+  const effectiveCentro = forcedCentro !== undefined ? forcedCentro : filterCentro;
+  const centrosDisplay = restrictedCentros ?? centros;
+
   // Sociedad/centro matching: by centro_id when present, falling back to name
   const matchesSociedadCentro = (emp: Empleado | undefined) => {
-    if (filterSociedad || filterCentro) {
+    if (filterSociedad || effectiveCentro) {
       if (!emp) return false;
       if (filterSociedad && emp.id_sociedad !== filterSociedad) return false;
-      if (filterCentro) {
-        const centro = centros.find((c) => c.id === filterCentro);
+      if (effectiveCentro) {
+        const centro = centrosDisplay.find((c) => c.id === effectiveCentro);
         if (centro && (emp.centro_id ? emp.centro_id !== centro.id : emp.centro_trabajo !== centro.nombre)) return false;
       }
     }
@@ -1273,12 +1284,12 @@ export default function FichajesModule() {
     if (filterTipo && f.tipo_evento !== filterTipo) return false;
     if (!applyDateRange(f)) return false;
     return matchesTextFilters(f);
-  }), [displayFichajes, filterTipo, filterDesde, filterHasta, search, filterSociedad, filterCentro, empleadoById]);
+  }), [displayFichajes, filterTipo, filterDesde, filterHasta, search, filterSociedad, effectiveCentro, empleadoById]);
 
   const resumenesBase = useMemo(() => displayFichajes.filter((f) => {
     if (!applyDateRange(f)) return false;
     return matchesTextFilters(f);
-  }), [displayFichajes, filterDesde, filterHasta, search, filterSociedad, filterCentro, empleadoById]);
+  }), [displayFichajes, filterDesde, filterHasta, search, filterSociedad, effectiveCentro, empleadoById]);
 
   const allResumenes = useMemo(() => buildResumenes(resumenesBase), [resumenesBase]);
 
@@ -1324,15 +1335,17 @@ export default function FichajesModule() {
   const monthMinutes = sumMinutesInRange(workerResumenes, monthRange.start, monthRange.end);
   const yearMinutes = sumMinutesInRange(workerResumenes, yearRange.start, yearRange.end);
 
-  const filteredCentros = filterSociedad
-    ? centros.filter((c) => c.id_sociedad === filterSociedad)
-    : centros;
+  const filteredCentros = restrictedCentros
+    ? restrictedCentros
+    : filterSociedad
+      ? centros.filter((c) => c.id_sociedad === filterSociedad)
+      : centros;
 
   const centroNombreDeEmpleado = (empleadoId: string | null): string => {
     if (!empleadoId) return 'Centro no indicado';
     const empleado = empleadoById.get(empleadoId);
     if (!empleado) return 'Centro no indicado';
-    if (empleado.centro_id) return centros.find((centro) => centro.id === empleado.centro_id)?.nombre ?? empleado.centro_trabajo ?? 'Centro no indicado';
+    if (empleado.centro_id) return centrosDisplay.find((centro) => centro.id === empleado.centro_id)?.nombre ?? empleado.centro_trabajo ?? 'Centro no indicado';
     return empleado.centro_trabajo ?? 'Centro no indicado';
   };
 
@@ -1553,6 +1566,7 @@ export default function FichajesModule() {
           </div>
 
           {/* Empresa filter */}
+          {!restrictedCentros && (
           <select value={filterSociedad} onChange={(e) => { setFilterSociedad(e.target.value); setFilterCentro(''); }}
             className="px-3 py-1.5 rounded-lg text-sm outline-none cursor-pointer"
             style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', color: '#475569' }}>
@@ -1562,7 +1576,7 @@ export default function FichajesModule() {
             ))}
           </select>
 
-          {/* Centro filter */}
+          {!restrictedCentros && (
           <select value={filterCentro} onChange={(e) => setFilterCentro(e.target.value)}
             className="px-3 py-1.5 rounded-lg text-sm outline-none cursor-pointer"
             style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', color: '#475569' }}>
@@ -1571,6 +1585,7 @@ export default function FichajesModule() {
               <option key={c.id} value={c.id}>{c.nombre}</option>
             ))}
           </select>
+          )}
 
           {/* Tipo filter (eventos only) */}
           {viewMode === 'eventos' && (

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, AlertCircle, LogOut, UserCog, Building2, Users, Clock, ChevronDown, ChevronUp } from 'lucide-react';
+import { RefreshCw, AlertCircle, LogOut, UserCog, Building2, Users, Clock, KeyRound, ChevronDown, ChevronUp } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import ProfileSwitcher, { type ProfileOption } from './ProfileSwitcher';
+import CrmAsignacionesTabs from './CrmAsignacionesTabs';
 
 type Centro = { id: string; nombre: string };
 type EmpleadoResumen = { id: string; nombre: string; apellidos: string | null; puesto: string | null; centro_trabajo: string | null; activo: boolean };
@@ -51,7 +52,7 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'resumen' | 'fichajes'>('resumen');
+  const [activeTab, setActiveTab] = useState<'resumen' | 'fichajes' | 'permisos-crm'>('resumen');
 
   const [fichajes, setFichajes] = useState<Jornada[]>([]);
   const [fichajesLoading, setFichajesLoading] = useState(true);
@@ -133,11 +134,11 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
 
       <nav className="max-w-4xl mx-auto px-6 pt-6">
         <div className="flex gap-1 p-1 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-          {([['resumen', 'Resumen'], ['fichajes', 'Fichajes']] as const).map(([tab, label]) => (
+          {([['resumen', 'Resumen'], ['fichajes', 'Fichajes'], ['permisos-crm', 'Permisos en CRM']] as const).map(([tab, label]) => (
             <button key={tab} onClick={() => setActiveTab(tab)}
               className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-colors duration-150"
               style={activeTab === tab ? { backgroundColor: '#0F766E', color: '#FFFFFF' } : { color: '#64748B' }}>
-              {tab === 'fichajes' && <Clock size={15} />}
+              {tab === 'fichajes' ? <Clock size={15} /> : tab === 'permisos-crm' ? <KeyRound size={15} /> : null}
               {label}
             </button>
           ))}
@@ -145,7 +146,9 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
       </nav>
 
       <main className="max-w-4xl mx-auto p-6 space-y-8">
-        <section>
+        {activeTab === 'permisos-crm' && <CrmAsignacionesTabs scopeRole="coordinador" />}
+
+        {activeTab !== 'permisos-crm' && <section>
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-semibold flex items-center gap-2" style={{ color: '#0F172A' }}>
               <Clock size={18} style={{ color: '#0F766E' }} /> Fichajes de tus centros
@@ -206,9 +209,9 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
               </div>
             )}
           </div>
-        </section>
+        </section>}
 
-        {activeTab !== 'fichajes' && (
+        {activeTab === 'resumen' && (
           <section>
           <h2 className="text-lg font-semibold mb-3" style={{ color: '#0F172A' }}>Supervisores a tu cargo</h2>
           <p className="text-sm mb-3" style={{ color: '#64748B' }}>Consulta los centros y empleados de cada supervisor. Esta vista es de solo lectura.</p>

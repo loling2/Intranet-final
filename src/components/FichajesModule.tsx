@@ -1575,6 +1575,7 @@ export default function FichajesModule({ forcedCentro, restrictedCentros }: Fich
               <option key={s.id} value={s.id}>{s.nombre}</option>
             ))}
           </select>
+          )}
 
           {!restrictedCentros && (
           <select value={filterCentro} onChange={(e) => setFilterCentro(e.target.value)}

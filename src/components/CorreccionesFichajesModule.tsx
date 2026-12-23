@@ -45,7 +45,11 @@ function formatDateTime(iso: string | null) {
 
 const CORRECCIONES_PAGE_SIZE = 6;
 
-export default function CorreccionesFichajesModule() {
+interface CorreccionesFichajesModuleProps {
+  forcedCentro?: string;
+}
+
+export default function CorreccionesFichajesModule({ forcedCentro }: CorreccionesFichajesModuleProps) {
   const [correcciones, setCorrecciones] = useState<Correccion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -56,6 +60,7 @@ export default function CorreccionesFichajesModule() {
   const [clasificaciones, setClasificaciones] = useState<Record<string, 'no_fichado' | 'dia_libre' | 'asuntos_propios'>>({});
   const [page, setPage] = useState(1);
   const [empleadoCentros, setEmpleadoCentros] = useState<Map<string, string>>(new Map());
+  const [empleadoCentroIds, setEmpleadoCentroIds] = useState<Map<string, string>>(new Map());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,11 +77,14 @@ export default function CorreccionesFichajesModule() {
       if (dbErr) throw dbErr;
       const centrosMap = new Map<string, string>((centrosData ?? []).map((centro: { id: string; nombre: string }) => [centro.id, centro.nombre]));
       const empleadoCentroMap = new Map<string, string>();
+      const empleadoCentroIdMap = new Map<string, string>();
       for (const empleado of (empleadosData ?? []) as EmpleadoCentro[]) {
         const nombreCentro = empleado.centro_id ? centrosMap.get(empleado.centro_id) : empleado.centro_trabajo;
         if (nombreCentro) empleadoCentroMap.set(empleado.id, nombreCentro);
+        if (empleado.centro_id) empleadoCentroIdMap.set(empleado.id, empleado.centro_id);
       }
       setEmpleadoCentros(empleadoCentroMap);
+      setEmpleadoCentroIds(empleadoCentroIdMap);
       setCorrecciones((data ?? []) as Correccion[]);
     } catch (cause: unknown) {
       console.error('Error al cargar las peticiones de corrección', cause);
@@ -89,7 +97,11 @@ export default function CorreccionesFichajesModule() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPage(1); }, [filterEstado]);
 
-  const filtered = filterEstado ? correcciones.filter((c) => c.estado === filterEstado) : correcciones;
+  const filtered = correcciones.filter((c) => {
+    if (filterEstado && c.estado !== filterEstado) return false;
+    if (forcedCentro && (!c.empleado_id || empleadoCentroIds.get(c.empleado_id) !== forcedCentro)) return false;
+    return true;
+  });
   const totalPages = Math.max(1, Math.ceil(filtered.length / CORRECCIONES_PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * CORRECCIONES_PAGE_SIZE, safePage * CORRECCIONES_PAGE_SIZE);

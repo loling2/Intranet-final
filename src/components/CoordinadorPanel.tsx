@@ -1,50 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, AlertCircle, LogOut, UserCog, Building2, Users, Clock, KeyRound, ChevronDown, ChevronUp } from 'lucide-react';
+import { RefreshCw, AlertCircle, LogOut, UserCog, Building2, Users, Clock, KeyRound } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import ProfileSwitcher, { type ProfileOption } from './ProfileSwitcher';
 import CrmAsignacionesTabs from './CrmAsignacionesTabs';
+import CorreccionesFichajesModule from './CorreccionesFichajesModule';
+import FichajesModule from './FichajesModule';
 
 type Centro = { id: string; nombre: string };
 type EmpleadoResumen = { id: string; nombre: string; apellidos: string | null; puesto: string | null; centro_trabajo: string | null; activo: boolean };
 type SupervisorPanel = { id: string; nombre: string; email: string; centros: Centro[]; empleados: EmpleadoResumen[] };
-type Ficha = { id: string; empleado_id: string; nombre_empleado: string | null; fecha: string; timestamp: string; tipo_evento: string; centro_id: string | null; centro_nombre: string | null };
-type Jornada = { empleadoId: string; nombre: string; centro: string; fecha: string; entrada: string | null; salida: string | null };
-
 interface Props {
   email: string;
   onLogout: () => void;
   availableProfiles?: ProfileOption[];
   onNavigateProfile?: (view: string) => void;
-}
-
-const fmtHora = (iso: string) => new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-const hoyStr = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
-function agruparJornadas(fichajes: Ficha[]): Jornada[] {
-  const orden = [...fichajes].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  const map = new Map<string, Jornada>();
-  for (const f of orden) {
-    const key = `${f.empleado_id}|${f.fecha}`;
-    const actual = map.get(key);
-    if (!actual) {
-      map.set(key, {
-        empleadoId: f.empleado_id,
-        nombre: f.nombre_empleado ?? 'Empleado',
-        centro: f.centro_nombre ?? 'Sin centro',
-        fecha: f.fecha,
-        entrada: f.tipo_evento === 'entrada' ? fmtHora(f.timestamp) : null,
-        salida: f.tipo_evento === 'salida' ? fmtHora(f.timestamp) : null,
-      });
-    } else if (f.tipo_evento === 'entrada' && !actual.entrada) {
-      actual.entrada = fmtHora(f.timestamp);
-    } else if (f.tipo_evento === 'salida' && !actual.salida) {
-      actual.salida = fmtHora(f.timestamp);
-    }
-  }
-  return [...map.values()].sort((a, b) => b.fecha.localeCompare(a.fecha) || a.nombre.localeCompare(b.nombre));
 }
 
 export default function CoordinadorPanel({ email, onLogout, availableProfiles, onNavigateProfile }: Props) {
@@ -54,11 +23,10 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
   const [openId, setOpenId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'fichajes' | 'permisos-crm'>('resumen');
 
-  const [fichajes, setFichajes] = useState<Jornada[]>([]);
-  const [fichajesLoading, setFichajesLoading] = useState(true);
-  const [fichajesError, setFichajesError] = useState('');
-  const [fichajesRange, setFichajesRange] = useState<'hoy' | '7d'>('hoy');
-  const [fichajesOpen, setFichajesOpen] = useState(true);
+  const [centros, setCentros] = useState<Centro[]>([]);
+  const [centroSeleccionado, setCentroSeleccionado] = useState('');
+  const [centrosLoading, setCentrosLoading] = useState(true);
+  const [centrosError, setCentrosError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,31 +44,32 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
     }
   }, []);
 
-  const loadFichajes = useCallback(async (rango: 'hoy' | '7d') => {
-    setFichajesLoading(true);
-    setFichajesError('');
+  const loadCentros = useCallback(async () => {
+    setCentrosLoading(true);
+    setCentrosError('');
     try {
-      const hasta = hoyStr();
-      const desde = rango === 'hoy' ? hasta : new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
-      const { data, error: qErr } = await supabase
-        .from('fichajes')
-        .select('id,empleado_id,nombre_empleado,fecha,timestamp,tipo_evento,centro_id,centro_nombre')
-        .gte('fecha', desde)
-        .lte('fecha', hasta)
-        .order('timestamp', { ascending: false })
-        .limit(2000);
-      if (qErr) throw qErr;
-      setFichajes(agruparJornadas((data ?? []) as Ficha[]));
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('No hay una sesión activa');
+      const [{ data: assignments, error: assignmentsError }, { data: allCentros, error: centrosQueryError }] = await Promise.all([
+        supabase.from('crm_usuario_centros').select('centro_id').eq('user_id', user.id),
+        supabase.from('centros').select('id, nombre').order('nombre'),
+      ]);
+      if (assignmentsError) throw assignmentsError;
+      if (centrosQueryError) throw centrosQueryError;
+      const assignedIds = new Set((assignments ?? []).map((assignment: { centro_id: string }) => assignment.centro_id));
+      const assignedCentros = ((allCentros ?? []) as Centro[]).filter((centro) => assignedIds.has(centro.id));
+      setCentros(assignedCentros);
+      setCentroSeleccionado((current) => current && assignedIds.has(current) ? current : '');
     } catch (e: unknown) {
-      setFichajes([]);
-      setFichajesError(e instanceof Error ? e.message : 'Error al cargar fichajes');
+      setCentros([]);
+      setCentrosError(e instanceof Error ? e.message : 'No se pudieron cargar tus centros');
     } finally {
-      setFichajesLoading(false);
+      setCentrosLoading(false);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { loadFichajes(fichajesRange); }, [loadFichajes, fichajesRange]);
+  useEffect(() => { loadCentros(); }, [loadCentros]);
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#F8FAFC' }}>
@@ -148,68 +117,54 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
       <main className="max-w-4xl mx-auto p-6 space-y-8">
         {activeTab === 'permisos-crm' && <CrmAsignacionesTabs scopeRole="coordinador" />}
 
-        {activeTab !== 'permisos-crm' && <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-semibold flex items-center gap-2" style={{ color: '#0F172A' }}>
-              <Clock size={18} style={{ color: '#0F766E' }} /> Fichajes de tus centros
-            </h2>
-            <div className="flex gap-1 p-1 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-              {(['hoy', '7d'] as const).map((r) => (
-                <button key={r} onClick={() => setFichajesRange(r)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-colors duration-150"
-                  style={fichajesRange === r ? { backgroundColor: '#0F766E', color: '#FFFFFF' } : { color: '#64748B' }}>
-                  {r === 'hoy' ? 'Hoy' : 'Ultimos 7 dias'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="rounded-2xl overflow-hidden" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-            <button onClick={() => setFichajesOpen(!fichajesOpen)} className="w-full px-5 py-3 flex items-center justify-between text-left cursor-pointer hover:bg-slate-50 transition-colors duration-150">
-              <span className="text-sm font-medium" style={{ color: '#1E293B' }}>
-                {fichajesLoading ? 'Cargando...' : `${fichajes.length} jornada${fichajes.length !== 1 ? 's' : ''} (${fichajesRange === 'hoy' ? 'hoy' : 'ultimos 7 dias'})`}
-              </span>
-              {fichajesOpen ? <ChevronUp size={16} style={{ color: '#64748B' }} /> : <ChevronDown size={16} style={{ color: '#64748B' }} />}
-            </button>
-            {fichajesOpen && (
-              <div style={{ borderTop: '1px solid #F1F5F9' }}>
-                {fichajesLoading ? (
-                  <div className="flex items-center justify-center py-10">
-                    <RefreshCw size={20} className="animate-spin" style={{ color: '#0F766E' }} />
-                  </div>
-                ) : fichajesError ? (
-                  <div className="p-6 text-center">
-                    <AlertCircle size={24} className="mx-auto mb-2" style={{ color: '#DC2626' }} />
-                    <p className="text-sm font-medium" style={{ color: '#DC2626' }}>{fichajesError}</p>
-                    <button onClick={() => loadFichajes(fichajesRange)} className="mt-3 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer"
-                      style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>Reintentar</button>
-                  </div>
-                ) : fichajes.length === 0 ? (
-                  <p className="p-8 text-center text-sm" style={{ color: '#64748B' }}>Sin fichajes en el periodo</p>
-                ) : (
-                  <div className="divide-y" style={{ borderColor: '#F1F5F9' }}>
-                    {fichajes.map((j) => (
-                      <div key={`${j.empleadoId}|${j.fecha}`} className="px-5 py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-                        <div className="flex-1 min-w-[180px]">
-                          <p className="text-sm font-medium" style={{ color: '#1E293B' }}>{j.nombre}</p>
-                          <p className="text-xs" style={{ color: '#94A3B8' }}>{j.centro}</p>
-                        </div>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-md" style={{ backgroundColor: '#F0FDFA', color: '#0F766E' }}>{j.fecha}</span>
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="font-medium" style={{ color: j.entrada ? '#1E293B' : '#DC2626' }}>
-                            Entrada: {j.entrada ?? 'sin registrar'}
-                          </span>
-                          <span className="font-medium" style={{ color: j.salida ? '#1E293B' : '#DC2626' }}>
-                            Salida: {j.salida ?? 'sin registrar'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+        {activeTab === 'fichajes' && (
+          <section className="space-y-6">
+            <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold flex items-center gap-2" style={{ color: '#0F172A' }}>
+                    <Clock size={18} style={{ color: '#0F766E' }} /> Fichajes de tus centros
+                  </h2>
+                  <p className="text-sm mt-1" style={{ color: '#64748B' }}>Consulta y valida los fichajes de los centros que tienes asignados.</p>
+                </div>
+                {!centrosLoading && centros.length > 0 && (
+                  <select
+                    value={centroSeleccionado}
+                    onChange={(event) => setCentroSeleccionado(event.target.value)}
+                    className="px-3 py-2 rounded-lg text-sm outline-none cursor-pointer"
+                    style={{ backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1', color: '#1E293B' }}
+                    aria-label="Centro de fichajes"
+                  >
+                    <option value="">Todos mis centros</option>
+                    {centros.map((centro) => <option key={centro.id} value={centro.id}>{centro.nombre}</option>)}
+                  </select>
                 )}
               </div>
+            </div>
+
+            {centrosLoading ? (
+              <div className="flex items-center justify-center py-16">
+                <RefreshCw size={22} className="animate-spin" style={{ color: '#0F766E' }} />
+              </div>
+            ) : centrosError ? (
+              <div className="rounded-2xl p-6 text-center" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>
+                <AlertCircle size={26} className="mx-auto mb-2" style={{ color: '#DC2626' }} />
+                <p className="text-sm font-medium" style={{ color: '#DC2626' }}>{centrosError}</p>
+                <button onClick={loadCentros} className="mt-3 px-4 py-2 rounded-lg text-sm font-medium cursor-pointer" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>Reintentar</button>
+              </div>
+            ) : centros.length === 0 ? (
+              <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+                <Building2 size={30} className="mx-auto mb-2" style={{ color: '#CBD5E1' }} />
+                <p className="text-sm font-medium" style={{ color: '#475569' }}>No tienes centros asignados</p>
+              </div>
+            ) : (
+              <>
+                <CorreccionesFichajesModule forcedCentro={centroSeleccionado} />
+                <FichajesModule forcedCentro={centroSeleccionado} restrictedCentros={centros} />
+              </>
             )}
-          </div>
-        </section>}
+          </section>
+        )}
 
         {activeTab === 'resumen' && (
           <section>

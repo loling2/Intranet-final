@@ -51,6 +51,7 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'resumen' | 'fichajes'>('resumen');
 
   const [fichajes, setFichajes] = useState<Jornada[]>([]);
   const [fichajesLoading, setFichajesLoading] = useState(true);
@@ -130,6 +131,19 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
         </div>
       </header>
 
+      <nav className="max-w-4xl mx-auto px-6 pt-6">
+        <div className="flex gap-1 p-1 rounded-xl" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+          {([['resumen', 'Resumen'], ['fichajes', 'Fichajes']] as const).map(([tab, label]) => (
+            <button key={tab} onClick={() => setActiveTab(tab)}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium cursor-pointer transition-colors duration-150"
+              style={activeTab === tab ? { backgroundColor: '#0F766E', color: '#FFFFFF' } : { color: '#64748B' }}>
+              {tab === 'fichajes' && <Clock size={15} />}
+              {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       <main className="max-w-4xl mx-auto p-6 space-y-8">
         <section>
           <div className="flex items-center justify-between mb-3">
@@ -194,7 +208,8 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
           </div>
         </section>
 
-        <section>
+        {activeTab !== 'fichajes' && (
+          <section>
           <h2 className="text-lg font-semibold mb-3" style={{ color: '#0F172A' }}>Supervisores a tu cargo</h2>
           <p className="text-sm mb-3" style={{ color: '#64748B' }}>Consulta los centros y empleados de cada supervisor. Esta vista es de solo lectura.</p>
 
@@ -283,7 +298,8 @@ export default function CoordinadorPanel({ email, onLogout, availableProfiles, o
               );
             })
           )}
-        </section>
+          </section>
+        )}
       </main>
     </div>
   );

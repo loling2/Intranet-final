@@ -66,7 +66,7 @@ export default function MantenimientoPanel({ email, onLogout, availableProfiles,
                 </p>
               </div>
             ) : (
-              <MantenimientoIncidencias />
+              <MantenimientoIncidencias maintenanceOnly />
             )}
           </main>
         </div>

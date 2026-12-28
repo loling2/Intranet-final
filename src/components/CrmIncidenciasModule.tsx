@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../supabaseClient';
+import MantenimientoIncidencias from './MantenimientoIncidencias';
 import {
   AlertCircle, Plus, X, Clock, Search, Building2, Calendar,
   AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, KeyRound, FileImage, UserRound, Wrench,
@@ -53,6 +54,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
   const [calendarDate, setCalendarDate] = useState(new Date());
   const [showModal, setShowModal] = useState(false);
+  const [incidentView, setIncidentView] = useState<'residente' | 'mantenimiento'>('residente');
   const [confirmDelete, setConfirmDelete] = useState<Incidencia | null>(null);
 
   // Residentes para el modal
@@ -305,21 +307,46 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const availableYears = [...new Set(incidencias.map(i => new Date(i.fecha).getFullYear()))].sort((a, b) => b - a);
   if (!availableYears.includes(filterYear)) availableYears.unshift(filterYear);
 
+  const openNewIncident = () => {
+    setShowModal(true);
+    setShowMaintenancePin(false);
+    setFormKind(incidentView);
+    setFormError('');
+    setFormResidente('');
+    setFormCentro('');
+    setFormTitulo('');
+    setFormDescripcion('');
+    setFormEstado('pendiente');
+    setFormPrioridad('normal');
+    setMaintenancePin('');
+    setMaintenancePinError('');
+  };
+
   return (
     <div className="space-y-6">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Incidencias</h2>
-          <p className="text-sm" style={{ color: '#64748B' }}>Incidencias de residentes por centro</p>
+          <p className="text-sm" style={{ color: '#64748B' }}>{incidentView === 'residente' ? 'Incidencias de residentes por centro' : 'Incidencias de mantenimiento por centro'}</p>
         </div>
-        <button onClick={() => { setShowModal(true); setShowMaintenancePin(false); setFormKind('residente'); setFormError(''); setFormResidente(''); setFormCentro(''); setFormTitulo(''); setFormDescripcion(''); setFormEstado('pendiente'); setFormPrioridad('normal'); setMaintenancePin(''); setMaintenancePinError(''); }}
+        <button onClick={openNewIncident}
           className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all"
           style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
           <Plus size={14} /> Nueva incidencia
         </button>
       </div>
 
+      <div className="flex gap-1 p-1 rounded-xl w-fit" style={{ backgroundColor: '#E0F2FE' }}>
+        <button onClick={() => setIncidentView('residente')} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-colors" style={{ backgroundColor: incidentView === 'residente' ? '#FFFFFF' : 'transparent', color: incidentView === 'residente' ? '#0369A1' : '#64748B', boxShadow: incidentView === 'residente' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none' }}>
+          <UserRound size={15} /> Residente
+        </button>
+        <button onClick={() => setIncidentView('mantenimiento')} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-colors" style={{ backgroundColor: incidentView === 'mantenimiento' ? '#FFFFFF' : 'transparent', color: incidentView === 'mantenimiento' ? '#C2410C' : '#64748B', boxShadow: incidentView === 'mantenimiento' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none' }}>
+          <Wrench size={15} /> Mantenimiento
+        </button>
+      </div>
+
+      {incidentView === 'residente' ? <>
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl flex-1" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
@@ -470,6 +497,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
           )}
         </div>
       </div>
+      </> : <MantenimientoIncidencias embedded maintenanceOnly />}
 
       {/* Modal: Nueva incidencia */}
       {showModal && (

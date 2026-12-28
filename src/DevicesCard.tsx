@@ -37,12 +37,12 @@ useEffect(() => {
       .eq('user_id', resolvedUserId)
       .maybeSingle();
 
-    const realEmpleadoId = empleadoData?.id ?? resolvedUserId;
+    if (!empleadoData?.id) { setDevices([]); setLoading(false); return; }
 
     const { data, error } = await supabase
       .from('dispositivos')
       .select('*')
-      .eq('empleado_id', realEmpleadoId)
+      .eq('empleado_id', empleadoData.id)
       .order('fecha_asignacion', { ascending: true });
 
     setDevices(!error && data ? data as Dispositivo[] : []);
@@ -102,7 +102,6 @@ useEffect(() => {
           devices.map((device) => {
               const isActive = device.estado_id === 1;
 const isInactive = device.estado_id === 2;
-const isStock = device.estado_id === 3;
             const Icon = typeIcons[device.tipo] ?? Laptop;
             return (
               <div

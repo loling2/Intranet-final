@@ -61,7 +61,12 @@ const LEGACY_STATUS: Record<string, { label: string; bg: string; text: string }>
   resuelta: { label: 'Resuelta', bg: '#DCFCE7', text: '#166534' },
 };
 
-export default function MantenimientoIncidencias() {
+interface MantenimientoIncidenciasProps {
+  embedded?: boolean;
+  maintenanceOnly?: boolean;
+}
+
+export default function MantenimientoIncidencias({ embedded = false, maintenanceOnly = false }: MantenimientoIncidenciasProps) {
   const [view, setView] = useState<'mantenimiento' | 'residentes'>('mantenimiento');
   const [incidencias, setIncidencias] = useState<MaintenanceIncident[]>([]);
   const [legacyIncidencias, setLegacyIncidencias] = useState<LegacyIncident[]>([]);
@@ -134,8 +139,12 @@ export default function MantenimientoIncidencias() {
   }, []);
 
   const load = useCallback(async () => {
+    if (maintenanceOnly) {
+      await loadMaintenance();
+      return;
+    }
     await Promise.all([loadMaintenance(), loadLegacy()]);
-  }, [loadLegacy, loadMaintenance]);
+  }, [loadLegacy, loadMaintenance, maintenanceOnly]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -303,15 +312,15 @@ export default function MantenimientoIncidencias() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      {!embedded && <div className="flex flex-wrap items-end justify-between gap-4">
         <div><h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Incidencias</h2><p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>Seguimiento de mantenimiento y consulta de incidencias de residentes.</p></div>
         <button onClick={() => void load()} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer hover:opacity-90" style={{ backgroundColor: '#FFF7ED', color: '#C2410C', border: '1px solid #FED7AA' }}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar <span className="text-xs font-bold px-1.5 py-0.5 rounded-full" style={{ backgroundColor: '#FFFFFF', color: '#C2410C' }}>{maintenanceCounts.pendiente}</span></button>
-      </div>
+      </div>}
 
-      <div className="flex gap-1 p-1 rounded-xl w-fit" style={{ backgroundColor: '#FFEDD5' }}>
+      {!maintenanceOnly && <div className="flex gap-1 p-1 rounded-xl w-fit" style={{ backgroundColor: '#FFEDD5' }}>
         <button onClick={() => { setView('mantenimiento'); setFilterEstado(''); }} className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: view === 'mantenimiento' ? '#FFFFFF' : 'transparent', color: view === 'mantenimiento' ? '#C2410C' : '#9A3412' }}><Wrench size={13} /> Mantenimiento</button>
         <button onClick={() => { setView('residentes'); setFilterEstado(''); }} className="px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: view === 'residentes' ? '#FFFFFF' : 'transparent', color: view === 'residentes' ? '#0369A1' : '#9A3412' }}>Incidencias de residentes</button>
-      </div>
+      </div>}
 
       {view === 'mantenimiento' && <div className="grid grid-cols-3 gap-3">{(['pendiente', 'en_proceso', 'resuelta'] as const).map((key) => <div key={key} className="rounded-xl p-4" style={{ backgroundColor: MAINTENANCE_STATUS[key].bg, border: `1px solid ${MAINTENANCE_STATUS[key].dot}44` }}><p className="text-xs font-semibold uppercase tracking-wider" style={{ color: MAINTENANCE_STATUS[key].text }}>{MAINTENANCE_STATUS[key].label}</p><p className="text-2xl font-bold mt-1" style={{ color: MAINTENANCE_STATUS[key].text }}>{maintenanceCounts[key]}</p></div>)}</div>}
 

@@ -23,6 +23,7 @@ import CalidadPanel from './CalidadPanel';
 import FormacionPanel from './FormacionPanel';
 import CrmPanel from './components/CrmPanel';
 import CrmResidenciasPanel from './components/CrmResidenciasPanel';
+import MantenimientoPanel from './components/MantenimientoPanel';
 import CrmQrLectorModal from './components/CrmQrLectorModal';
 import CalidadDocsCard from './components/CalidadDocsCard';
 import { supabase } from './supabaseClient';
@@ -1289,7 +1290,7 @@ function JornadaModal({ onClose }: { onClose: () => void }) {
 }
 
 
-type AppView = 'login' | 'admin' | 'rrhh' | 'prevencion' | 'dashboard' | 'supervisor' | 'coordinador' | 'administracion' | 'calidad' | 'formacion' | 'rrhh_gerontalia' | 'supervisor_gerontalia' | 'crm' | 'crm_residencias';
+type AppView = 'login' | 'admin' | 'rrhh' | 'prevencion' | 'dashboard' | 'supervisor' | 'coordinador' | 'administracion' | 'calidad' | 'formacion' | 'rrhh_gerontalia' | 'supervisor_gerontalia' | 'crm' | 'crm_residencias' | 'mantenimiento';
 
 interface SessionState {
   email: string;
@@ -1561,6 +1562,8 @@ export default function LoginPage() {
         initialView = 'crm';
       } else if (firstStaffRole === 'crm_residencias') {
         initialView = 'crm_residencias';
+      } else if (firstStaffRole === 'mantenimiento') {
+        initialView = 'mantenimiento';
       } else {
         if (resolvedSocietyId) setSelectedId(resolvedSocietyId);
       }
@@ -1669,6 +1672,7 @@ export default function LoginPage() {
     if (sessionRoles.includes('formacion')) profileOptions.push({ label: 'Formacion', view: 'formacion', icon: ClipboardCheck, color: '#0D9488' });
     profileOptions.push({ label: 'CRM', view: 'crm', icon: Users, color: '#0369A1' });
     if (session.canResidencias) profileOptions.push({ label: 'CRM-Residencias', view: 'crm_residencias', icon: Building2, color: '#047857' });
+    if (sessionRoles.includes('mantenimiento')) profileOptions.push({ label: 'Mantenimiento', view: 'mantenimiento', icon: Wrench, color: '#EA580C' });
     profileOptions.push({ label: 'Empleado', view: 'dashboard', icon: Users, color: '#16A34A' });
 
     if (session.view === 'prevencion') {
@@ -1800,6 +1804,21 @@ export default function LoginPage() {
               email={session.email}
               onLogout={handleLogout}
               onNavigateEmployee={() => handleNavigate('dashboard')}
+              availableProfiles={profileOptions}
+              onNavigateProfile={(v) => handleNavigate(v as AppView)}
+            />
+          </SocietyProvider>
+        </AuthProvider>
+      );
+    }
+
+    if (session.view === 'mantenimiento') {
+      return (
+        <AuthProvider>
+          <SocietyProvider defaultSocietyId={session.activeSocietyId ?? undefined} lockedSocietyId={lockedSocietyId}>
+            <MantenimientoPanel
+              email={session.email}
+              onLogout={handleLogout}
               availableProfiles={profileOptions}
               onNavigateProfile={(v) => handleNavigate(v as AppView)}
             />

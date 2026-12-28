@@ -1,14 +1,16 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../supabaseClient';
 import {
   AlertCircle, Plus, X, Clock, Search, Building2, Calendar,
-  AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2,
+  AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, KeyRound, FileImage, UserRound, Wrench,
 } from 'lucide-react';
 
 interface Props {
   isAdmin: boolean;
   centros: { id: string; nombre: string }[];
 }
+
+type FormKind = 'residente' | 'mantenimiento';
 
 interface Incidencia {
   id: string;
@@ -18,6 +20,7 @@ interface Incidencia {
   descripcion: string;
   estado: string;
   prioridad: string;
+  fecha: string;
 
   fecha_resolucion: string | null;
   creado_por_nombre: string;
@@ -34,11 +37,6 @@ function formatDateISO(d: Date): string {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
-function formatDateDisplay(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`;
-}
-
 const ESTADO_COLORS: Record<string, { bg: string; text: string; dot: string; label: string }> = {
   pendiente: { bg: '#FEF3C7', text: '#92400E', dot: '#F59E0B', label: 'Pendiente' },
   urgente: { bg: '#FEE2E2', text: '#991B1B', dot: '#EF4444', label: 'Urgente' },
@@ -69,6 +67,13 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const [formPrioridad, setFormPrioridad] = useState('normal');
   const [formSaving, setFormSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [formKind, setFormKind] = useState<FormKind>('residente');
+  const [maintenancePhotos, setMaintenancePhotos] = useState<{ file: File; preview: string }[]>([]);
+  const [maintenanceDragActive, setMaintenanceDragActive] = useState(false);
+  const [showMaintenancePin, setShowMaintenancePin] = useState(false);
+  const [maintenancePin, setMaintenancePin] = useState('');
+  const [maintenancePinError, setMaintenancePinError] = useState('');
+  const maintenanceFileRef = useRef<HTMLInputElement>(null);
 
   const loadIncidencias = useCallback(async () => {
     setLoading(true);
@@ -186,7 +191,37 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
       : 0,
   };
 
+  const addMaintenancePhotos = (files: File[]) => {
+    setMaintenancePhotos((previous) => {
+      const next = [...previous];
+      for (const file of files) {
+        if (next.length >= 5) break;
+        if (!file.type.startsWith('image/')) continue;
+        if (file.size > 10 * 1024 * 1024) continue;
+        next.push({ file, preview: URL.createObjectURL(file) });
+      }
+      return next;
+    });
+  };
+
+  const removeMaintenancePhoto = (index: number) => {
+    setMaintenancePhotos((previous) => {
+      const photo = previous[index];
+      if (photo) URL.revokeObjectURL(photo.preview);
+      return previous.filter((_, photoIndex) => photoIndex !== index);
+    });
+  };
+
   async function handleSave() {
+    if (formKind === 'mantenimiento') {
+      if (!formCentro) { setFormError('Selecciona el centro de la incidencia'); return; }
+      if (!formDescripcion.trim()) { setFormError('Describe la incidencia'); return; }
+      setFormError('');
+      setMaintenancePin('');
+      setMaintenancePinError('');
+      setShowMaintenancePin(true);
+      return;
+    }
     if (!formResidente) { setFormError('Selecciona un residente'); return; }
     if (!formTitulo.trim()) { setFormError('El título es obligatorio'); return; }
     setFormSaving(true); setFormError('');
@@ -205,6 +240,49 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
       await loadIncidencias();
     } catch {
       setFormError('No se pudo guardar la incidencia.');
+    } finally {
+      setFormSaving(false);
+    }
+  }
+
+  async function handleSaveMaintenanceWithPin() {
+    if (!maintenancePin.trim()) { setMaintenancePinError('Introduce el PIN para continuar.'); return; }
+    setFormSaving(true);
+    setMaintenancePinError('');
+    try {
+      const { data, error } = await supabase.rpc('mantenimiento_crear_incidencia', {
+        p_centro_id: formCentro,
+        p_descripcion: formDescripcion.trim(),
+        p_pin: maintenancePin.trim(),
+      });
+      if (error) throw error;
+      const created = Array.isArray(data) ? data[0] as { incidencia_id: string; numero: string } | undefined : data as { incidencia_id: string; numero: string } | null;
+      if (!created?.incidencia_id) throw new Error('Missing incident id');
+
+      for (const photo of maintenancePhotos) {
+        const safeName = photo.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const path = `mantenimiento/${created.incidencia_id}/${crypto.randomUUID()}-${safeName}`;
+        const { error: uploadError } = await supabase.storage.from('incidencias-fotos').upload(path, photo.file, {
+          upsert: false,
+          contentType: photo.file.type,
+        });
+        if (uploadError) throw uploadError;
+        const { error: photoError } = await supabase.rpc('mantenimiento_registrar_foto', {
+          p_incidencia_id: created.incidencia_id,
+          p_storage_path: path,
+          p_nombre_archivo: photo.file.name,
+        });
+        if (photoError) throw photoError;
+      }
+
+      maintenancePhotos.forEach((photo) => URL.revokeObjectURL(photo.preview));
+      setMaintenancePhotos([]);
+      setShowMaintenancePin(false);
+      setShowModal(false);
+      setMaintenancePin('');
+    } catch (error) {
+      console.error('maintenance incident create failed', error);
+      setMaintenancePinError('No se pudo guardar la incidencia. Comprueba el PIN e inténtalo de nuevo.');
     } finally {
       setFormSaving(false);
     }
@@ -235,7 +313,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
           <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Incidencias</h2>
           <p className="text-sm" style={{ color: '#64748B' }}>Incidencias de residentes por centro</p>
         </div>
-        <button onClick={() => { setShowModal(true); setFormError(''); setFormResidente(''); setFormCentro(''); setFormTitulo(''); setFormDescripcion(''); setFormEstado('pendiente'); setFormPrioridad('normal'); }}
+        <button onClick={() => { setShowModal(true); setShowMaintenancePin(false); setFormKind('residente'); setFormError(''); setFormResidente(''); setFormCentro(''); setFormTitulo(''); setFormDescripcion(''); setFormEstado('pendiente'); setFormPrioridad('normal'); setMaintenancePin(''); setMaintenancePinError(''); }}
           className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all"
           style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
           <Plus size={14} /> Nueva incidencia
@@ -403,6 +481,19 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
             </div>
             <div className="space-y-4">
               <div>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Tipo de incidencia</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {([{ id: 'residente' as FormKind, label: 'Residente' }, { id: 'mantenimiento' as FormKind, label: 'Mantenimiento' }]).map((kind) => (
+                    <button key={kind.id} type="button" onClick={() => { setFormKind(kind.id); setFormError(''); }}
+                      className="flex items-center justify-center gap-2 px-3 py-3 rounded-xl text-sm font-semibold cursor-pointer transition-all"
+                      style={{ backgroundColor: formKind === kind.id ? (kind.id === 'mantenimiento' ? '#FFF7ED' : '#EFF6FF') : '#F8FAFC', color: formKind === kind.id ? (kind.id === 'mantenimiento' ? '#C2410C' : '#0369A1') : '#64748B', border: `1.5px solid ${formKind === kind.id ? (kind.id === 'mantenimiento' ? '#FDBA74' : '#93C5FD') : '#E2E8F0'}` }}>
+                      {kind.id === 'mantenimiento' ? <Wrench size={15} /> : <UserRound size={15} />}{kind.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className={formKind === 'residente' ? 'space-y-4' : 'hidden'}>
+              <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Residente *</label>
                 <select value={formResidente} onChange={e => setFormResidente(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }}>
@@ -449,18 +540,61 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
                   </select>
                 </div>
               </div>
+              </div>
+              {formKind === 'mantenimiento' && (
+                <div className="space-y-4">
+                  <div className="rounded-xl px-3 py-2.5" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA' }}>
+                    <p className="text-xs" style={{ color: '#9A3412' }}>La incidencia quedará vinculada al centro, a la persona que la registra y al perfil de Mantenimiento.</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Centro *</label>
+                    <select value={formCentro} onChange={(event) => setFormCentro(event.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }}>
+                      <option value="">Selecciona un centro...</option>
+                      {centros.map((centro) => <option key={centro.id} value={centro.id}>{centro.nombre}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Descripción de la incidencia *</label>
+                    <textarea value={formDescripcion} onChange={(event) => setFormDescripcion(event.target.value)} rows={5} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} placeholder="Describe qué ocurre, dónde y qué se necesita revisar..." />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Fotos (máximo 5, 10 MB por foto)</label>
+                    <input ref={maintenanceFileRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addMaintenancePhotos(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+                    {maintenancePhotos.length > 0 && <div className="grid grid-cols-3 gap-2 mb-3">{maintenancePhotos.map((photo, index) => <div key={photo.preview} className="relative aspect-square rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={photo.preview} alt={`Foto ${index + 1}`} className="w-full h-full object-cover" /><button type="button" onClick={() => removeMaintenancePhoto(index)} className="absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'rgba(15,23,42,0.75)', color: '#FFFFFF' }}><X size={12} /></button></div>)}</div>}
+                    {maintenancePhotos.length < 5 && <button type="button" onClick={() => maintenanceFileRef.current?.click()} onDragEnter={(event) => { event.preventDefault(); setMaintenanceDragActive(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={() => setMaintenanceDragActive(false)} onDrop={(event) => { event.preventDefault(); setMaintenanceDragActive(false); addMaintenancePhotos(Array.from(event.dataTransfer.files)); }} className="w-full flex flex-col items-center gap-2 py-6 rounded-xl cursor-pointer transition-colors" style={{ border: `2px dashed ${maintenanceDragActive ? '#C2410C' : '#CBD5E1'}`, backgroundColor: maintenanceDragActive ? '#FFF7ED' : '#F8FAFC' }}><FileImage size={24} style={{ color: maintenanceDragActive ? '#C2410C' : '#94A3B8' }} /><span className="text-xs" style={{ color: '#64748B' }}>Arrastra las fotos aquí o pulsa para seleccionarlas</span></button>}
+                  </div>
+                </div>
+              )}
               {formError && <p className="text-xs" style={{ color: '#DC2626' }}>{formError}</p>}
               <div className="flex gap-2">
                 <button onClick={handleSave} disabled={formSaving}
                   className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all disabled:opacity-60"
                   style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
-                  {formSaving ? 'Guardando...' : 'Guardar incidencia'}
+                  {formSaving ? 'Guardando...' : formKind === 'mantenimiento' ? 'Continuar con PIN' : 'Guardar incidencia'}
                 </button>
                 <button onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-100" style={{ color: '#64748B' }}>
                   Cancelar
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showMaintenancePin && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }}>
+          <div className="w-full max-w-sm rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+            <div className="flex items-start gap-3 mb-5">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#FFF7ED' }}><KeyRound size={18} style={{ color: '#C2410C' }} /></div>
+              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar incidencia</h3><p className="text-sm mt-1" style={{ color: '#64748B' }}>Introduce un PIN activo para registrar la incidencia y dejar constancia de quién la crea.</p></div>
+            </div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de seguridad</label>
+            <input autoFocus type="password" inputMode="numeric" maxLength={12} value={maintenancePin} onChange={(event) => setMaintenancePin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleSaveMaintenanceWithPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
+            {maintenancePinError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{maintenancePinError}</p>}
+            <div className="flex justify-end gap-2 mt-6">
+              <button onClick={() => { setShowMaintenancePin(false); setMaintenancePin(''); setMaintenancePinError(''); }} disabled={formSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+              <button onClick={() => void handleSaveMaintenanceWithPin()} disabled={formSaving} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}>{formSaving ? 'Guardando...' : 'Guardar incidencia'}</button>
             </div>
           </div>
         </div>

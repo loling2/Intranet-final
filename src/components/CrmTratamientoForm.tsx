@@ -69,6 +69,17 @@ export default function CrmTratamientoForm({ usuarioId, tratamiento, onClose, on
     setMedicaciones(prev => (prev.length > 1 ? prev.filter(m => m.key !== key) : prev));
   };
 
+  const duplicateMedicacion = (key: string) => {
+    if (medicaciones.length >= MAX_MEDICACIONES) return;
+    setMedicaciones(prev => {
+      const source = prev.find(m => m.key === key);
+      if (!source) return prev;
+      const index = prev.findIndex(m => m.key === key);
+      const copy = { ...source, key: newKey() };
+      return [...prev.slice(0, index + 1), copy, ...prev.slice(index + 1)];
+    });
+  };
+
   const handleSave = async () => {
     const nombreLimpio = nombre.trim();
     const medicacionesValidas = medicaciones.filter(m => m.nombre.trim());
@@ -180,24 +191,33 @@ export default function CrmTratamientoForm({ usuarioId, tratamiento, onClose, on
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Medicaciones ({medicaciones.length}/{MAX_MEDICACIONES})</h4>
+            <div>
+              <h4 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Tomas por turno ({medicaciones.length}/{MAX_MEDICACIONES})</h4>
+              <p className="text-xs mt-1" style={{ color: '#64748B' }}>Cada fila es una toma. Puedes repetir el mismo medicamento en varios turnos con dosis diferentes.</p>
+              <p className="text-xs mt-1" style={{ color: '#0369A1' }}>Ejemplo: Peonex · 1 · Mañana y Peonex · 2 · Noche. Usa el botón + de una fila para crear otra toma.</p>
+            </div>
             <button onClick={addMedicacion} disabled={medicaciones.length >= MAX_MEDICACIONES} className="flex items-center gap-1 text-xs font-medium cursor-pointer disabled:opacity-40" style={{ color: '#0369A1' }}>
-              <Plus size={13} /> Añadir medicación
+              <Plus size={13} /> Añadir toma
             </button>
           </div>
           {medicaciones.map(m => (
             <div key={m.key} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-3 rounded-xl" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
               <input value={m.nombre} onChange={e => updateMedicacion(m.key, { nombre: e.target.value })} placeholder="Medicación" className="sm:col-span-4 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} />
-              <input value={m.dosis} onChange={e => updateMedicacion(m.key, { dosis: e.target.value })} placeholder="Dosis" className="sm:col-span-3 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} />
+              <input value={m.dosis} onChange={e => updateMedicacion(m.key, { dosis: e.target.value })} placeholder="Dosis / cantidad" title="Ejemplo: 1 comprimido o 2" className="sm:col-span-3 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} />
               <input type="number" min={1} max={168} value={m.frecuencia} onChange={e => updateMedicacion(m.key, { frecuencia: e.target.value })} placeholder="Cada X h" title="Frecuencia en horas (8 = cada 8 horas, 24 = una vez al día)" className="sm:col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle} />
-              <select value={m.pauta} onChange={e => updateMedicacion(m.key, { pauta: e.target.value as Pauta })} className="sm:col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle}>
+              <select value={m.pauta} onChange={e => updateMedicacion(m.key, { pauta: e.target.value as Pauta })} title="Turno en el que aparece esta toma" className="sm:col-span-2 px-3 py-2 rounded-lg text-sm outline-none" style={inputStyle}>
                 <option value="manana">Mañana</option>
                 <option value="tarde">Tarde</option>
                 <option value="noche">Noche</option>
               </select>
-              <button onClick={() => removeMedicacion(m.key)} disabled={medicaciones.length === 1} className="sm:col-span-1 justify-self-center p-1 cursor-pointer disabled:opacity-30" title="Quitar" aria-label="Quitar medicación">
-                <Trash2 size={14} style={{ color: '#DC2626' }} />
-              </button>
+              <div className="sm:col-span-1 flex items-center justify-center gap-1">
+                <button onClick={() => duplicateMedicacion(m.key)} disabled={medicaciones.length >= MAX_MEDICACIONES} className="p-1 cursor-pointer disabled:opacity-30" title="Duplicar para otro turno" aria-label="Duplicar toma para otro turno">
+                  <Plus size={14} style={{ color: '#0369A1' }} />
+                </button>
+                <button onClick={() => removeMedicacion(m.key)} disabled={medicaciones.length === 1} className="p-1 cursor-pointer disabled:opacity-30" title="Quitar" aria-label="Quitar toma">
+                  <Trash2 size={14} style={{ color: '#DC2626' }} />
+                </button>
+              </div>
             </div>
           ))}
         </div>

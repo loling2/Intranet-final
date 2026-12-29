@@ -1067,7 +1067,7 @@ export default function CrmResidenteFicha(props: Props) {
 
       {/* === Tab: Sesiones === */}
       {detailTab === 'sesiones' && (
-        <CrmSesionesModule usuarioId={usuario.id} autorNombre={props.autorNombre ?? ''} isAdmin={canEdit} />
+        <CrmSesionesModule usuarioId={usuario.id} usuarioNombre={selectedUserLabel} autorNombre={props.autorNombre ?? ''} isAdmin={canEdit} />
       )}
 
       {showBajaPinModal && pendingBajaForm && (
@@ -1082,7 +1082,7 @@ export default function CrmResidenteFicha(props: Props) {
             <input autoFocus type="password" inputMode="numeric" maxLength={12} value={bajaPin} onChange={(event) => setBajaPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') confirmBajaPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
             {bajaError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{bajaError}</p>}
             <div className="flex justify-end gap-2 mt-6">
-              <button onClick={() => { setShowBajaPinModal(false); setPendingBajaForm(null); setBajaPin(''); setBajaError(''); }} disabled={bajaSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+              <button onClick={() => { setPendingBajaForm(null); setBajaPin(''); setBajaError(''); }} disabled={bajaSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
               <button onClick={confirmBajaPin} disabled={bajaSaving} className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><KeyRound size={14} /> {bajaSaving ? 'Guardando...' : 'Confirmar con PIN'}</button>
             </div>
           </div>

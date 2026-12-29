@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabaseClient';
-import { X, AlertTriangle } from 'lucide-react';
-import { obtenerAutorActual } from '../lib/crmAutor';
+import { X, AlertTriangle, Search, Check } from 'lucide-react';
 
 export interface ResidenteOption { id: string; nombre: string; apellidos: string | null; }
 
@@ -26,15 +25,39 @@ function ahoraLocal(): string {
   return d.toISOString().slice(0, 16);
 }
 
+function nombreResidente(residente: ResidenteOption): string {
+  return `${residente.nombre} ${residente.apellidos ?? ''}`.trim();
+}
+
+function mensajeErrorRegistro(message: string): string {
+  if (message.includes('PIN_INCORRECTO')) return 'El PIN no es válido o no está activo en la intranet.';
+  if (message.includes('RESIDENTE_NO_VISIBLE')) return 'No puedes registrar un rescate para este residente.';
+  if (message.includes('MEDICACION_REQUERIDA')) return 'Indica la medicación administrada.';
+  if (message.includes('DESCRIPCION_REQUERIDA')) return 'Describe el motivo y el tratamiento aplicado.';
+  return 'No se pudo registrar el rescate. Inténtalo de nuevo.';
+}
+
 export default function CrmRescateModal({ residentes, residenteInicialId, onClose, onSaved }: Props) {
+  const residenteInicial = residentes.find((residente) => residente.id === residenteInicialId);
   const [residenteId, setResidenteId] = useState(residenteInicialId);
+  const [busquedaResidente, setBusquedaResidente] = useState(residenteInicial ? nombreResidente(residenteInicial) : '');
   const [fechaHora, setFechaHora] = useState(ahoraLocal);
   const [metodo, setMetodo] = useState('quimico');
   const [medicacion, setMedicacion] = useState('');
   const [dosis, setDosis] = useState('');
   const [descripcion, setDescripcion] = useState('');
+  const [pin, setPin] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [rescateCargando, setRescateCargando] = useState(false);
+
+  const residentesFiltrados = useMemo(() => {
+    const query = busquedaResidente.trim().toLowerCase();
+    if (!query) return residentes.slice(0, 8);
+    return residentes
+      .filter((residente) => nombreResidente(residente).toLowerCase().includes(query))
+      .slice(0, 8);
+  }, [busquedaResidente, residentes]);
 
   useEffect(() => {
     let cancelado = false;
@@ -42,8 +65,10 @@ export default function CrmRescateModal({ residentes, residenteInicialId, onClos
       setMedicacion('');
       setDosis('');
       setDescripcion('');
+      setRescateCargando(false);
       return () => { cancelado = true; };
     }
+    setRescateCargando(true);
     Promise.all([
       supabase.from('crm_residente_rescates').select('observaciones').eq('usuario_servicio_id', residenteId).maybeSingle(),
       supabase.from('crm_rescate_lineas').select('nombre, dosis, indicaciones').eq('usuario_servicio_id', residenteId).order('orden'),
@@ -56,32 +81,45 @@ export default function CrmRescateModal({ residentes, residenteInicialId, onClos
         rescateResult.error ? '' : rescateResult.data?.observaciones ?? '',
         ...lineas.map((linea) => linea.indicaciones).filter(Boolean),
       ].filter(Boolean).join('\n'));
+      setRescateCargando(false);
     });
     return () => { cancelado = true; };
   }, [residenteId]);
 
   const requiereMedicacion = metodo === 'quimico' || metodo === 'ambos';
 
-  async function handleSave() {
-    if (!residenteId) { setError('Selecciona el residente'); return; }
+  function seleccionarResidente(residente: ResidenteOption): void {
+    setResidenteId(residente.id);
+    setBusquedaResidente(nombreResidente(residente));
+    setError('');
+  }
+
+  function cambiarBusqueda(value: string): void {
+    setBusquedaResidente(value);
+    setResidenteId('');
+    setError('');
+  }
+
+  async function handleSave(): Promise<void> {
+    if (!residenteId) { setError('Busca y selecciona un residente'); return; }
     if (requiereMedicacion && !medicacion.trim()) { setError('Indica la medicación administrada'); return; }
     if (!descripcion.trim()) { setError('Describe el motivo y el tratamiento aplicado'); return; }
+    if (!pin.trim()) { setError('Introduce el PIN para registrar el rescate'); return; }
     setSaving(true);
     setError('');
-    const autor = await obtenerAutorActual();
-    const { error: insErr } = await supabase.from('crm_rescates').insert({
-      usuario_servicio_id: residenteId,
-      fecha_hora: new Date(fechaHora).toISOString(),
-      metodo,
-      medicacion: requiereMedicacion ? medicacion.trim() : '',
-      dosis: requiereMedicacion ? dosis.trim() : '',
-      descripcion: descripcion.trim(),
-      registrado_por: autor.userId,
-      registrado_por_nombre: autor.nombre,
+    const { error: registroError } = await supabase.rpc('crm_registrar_rescate', {
+      p_usuario_servicio_id: residenteId,
+      p_fecha_hora: new Date(fechaHora).toISOString(),
+      p_metodo: metodo,
+      p_medicacion: requiereMedicacion ? medicacion.trim() : '',
+      p_dosis: requiereMedicacion ? dosis.trim() : '',
+      p_descripcion: descripcion.trim(),
+      p_pin: pin.trim(),
     });
     setSaving(false);
-    if (insErr) {
-      setError('No se pudo registrar el rescate. Inténtalo de nuevo.');
+    if (registroError) {
+      console.error('Error al registrar el rescate', registroError);
+      setError(mensajeErrorRegistro(registroError.message ?? ''));
       return;
     }
     onSaved();
@@ -98,11 +136,36 @@ export default function CrmRescateModal({ residentes, residenteInicialId, onClos
         </div>
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Residente *</label>
-            <select value={residenteId} onChange={(e) => setResidenteId(e.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer" style={inputStyle}>
-              <option value="">Selecciona un residente</option>
-              {residentes.map((r) => <option key={r.id} value={r.id}>{`${r.nombre} ${r.apellidos ?? ''}`.trim()}</option>)}
-            </select>
+            <label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Buscar residente *</label>
+            <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={inputStyle}>
+              <Search size={15} style={{ color: '#64748B' }} />
+              <input
+                type="search"
+                value={busquedaResidente}
+                onChange={(event) => cambiarBusqueda(event.target.value)}
+                placeholder="Escribe nombre o apellidos"
+                className="w-full bg-transparent text-sm outline-none"
+                style={{ color: '#0F172A' }}
+                autoComplete="off"
+              />
+              {residenteId && <Check size={15} style={{ color: '#15803D' }} />}
+            </div>
+            {!residenteId && busquedaResidente.trim() && (
+              <div className="mt-1 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}>
+                {residentesFiltrados.length > 0 ? residentesFiltrados.map((residente) => (
+                  <button
+                    key={residente.id}
+                    type="button"
+                    onClick={() => seleccionarResidente(residente)}
+                    className="w-full text-left px-3 py-2 text-sm cursor-pointer hover:bg-slate-50"
+                    style={{ color: '#0F172A' }}
+                  >
+                    {nombreResidente(residente)}
+                  </button>
+                )) : <p className="px-3 py-2 text-xs" style={{ color: '#64748B' }}>No hay residentes visibles con esa búsqueda.</p>}
+              </div>
+            )}
+            <p className="text-[11px] mt-1" style={{ color: '#64748B' }}>Solo aparecen residentes de tus centros asignados.</p>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Fecha y hora *</label>
@@ -128,13 +191,28 @@ export default function CrmRescateModal({ residentes, residenteInicialId, onClos
           )}
           <div>
             <label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Motivo y detalle del tratamiento *</label>
-            <p className="text-[11px] mb-1" style={{ color: '#9A3412' }}>Al elegir un usuario se carga su rescate permanente, si tiene uno asignado.</p>
+            <p className="text-[11px] mb-1" style={{ color: '#9A3412' }}>{rescateCargando ? 'Cargando el rescate permanente...' : 'Al elegir un residente se carga su rescate permanente, si tiene uno asignado.'}</p>
             <textarea value={descripcion} onChange={(e) => setDescripcion(e.target.value)} rows={4} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={inputStyle} placeholder="Qué ocurrió, qué se aplicó y cómo evolucionó..." />
+          </div>
+          <div className="p-3 rounded-xl space-y-2" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA' }}>
+            <label className="block text-xs font-semibold" style={{ color: '#9A3412' }}>PIN para registrar el rescate *</label>
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="off"
+              value={pin}
+              onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !saving) handleSave(); }}
+              placeholder="PIN de la intranet"
+              className="w-full px-3 py-2 rounded-lg text-sm tracking-[0.35em] outline-none"
+              style={{ border: '1px solid #FDBA74', backgroundColor: '#FFFFFF', color: '#0F172A' }}
+            />
+            <p className="text-[11px]" style={{ color: '#9A3412' }}>El rescate quedará registrado a nombre del titular del PIN.</p>
           </div>
           {error && <p className="text-xs" style={{ color: '#DC2626' }}>{error}</p>}
           <div className="flex gap-2">
             <button onClick={handleSave} disabled={saving} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all disabled:opacity-60" style={{ backgroundColor: '#DC2626', color: '#FFFFFF' }}>{saving ? 'Registrando...' : 'Registrar rescate'}</button>
-            <button onClick={onClose} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-100" style={{ color: '#64748B' }}>Cancelar</button>
+            <button onClick={onClose} disabled={saving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-100 disabled:opacity-50" style={{ color: '#64748B' }}>Cancelar</button>
           </div>
         </div>
       </div>

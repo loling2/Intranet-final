@@ -136,12 +136,14 @@ export default function CrmTratamientosDiarioModule() {
         .eq('estado', 'en_proceso'),
       supabase.from('centros').select('id, nombre').order('nombre'),
     ]);
-    const { data: residentesData } = await supabase
-      .from('usuarios_servicios')
-      .select('id, nombre, apellidos')
-      .eq('activo', true)
-      .order('nombre');
-    setResidentes((residentesData ?? []) as ResidenteOption[]);
+    const { data: residentesData, error: residentesError } = await supabase.rpc('get_my_crm_pacientes');
+    const residentesVisibles = ((residentesData ?? []) as { id: string; nombre: string; apellidos: string | null; activo: boolean }[])
+      .filter((residente) => residente.activo !== false)
+      .map(({ id, nombre, apellidos }) => ({ id, nombre, apellidos }));
+    setResidentes(residentesVisibles);
+    if (residentesError) {
+      setError('No se pudieron cargar los residentes visibles.');
+    }
     if (tratRes.error) {
       setError('No se pudieron cargar los tratamientos.');
       setTratamientos([]);

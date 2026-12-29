@@ -23,12 +23,16 @@ function formatDate(value: string): string {
 function eventLabel(evento: string): string {
   if (evento === 'residente_deleted') return 'Borrado';
   if (evento === 'residente_restored') return 'Restaurado';
+  if (evento === 'incidencia_created') return 'Incidencia creada';
+  if (evento === 'incidencia_updated') return 'Incidencia editada';
   return 'Cambio de estado';
 }
 
 function eventStyle(evento: string): { backgroundColor: string; color: string } {
   if (evento === 'residente_deleted') return { backgroundColor: '#FEF2F2', color: '#B91C1C' };
   if (evento === 'residente_restored') return { backgroundColor: '#ECFDF5', color: '#047857' };
+  if (evento === 'incidencia_created') return { backgroundColor: '#EFF6FF', color: '#0369A1' };
+  if (evento === 'incidencia_updated') return { backgroundColor: '#FFF7ED', color: '#C2410C' };
   return { backgroundColor: '#EFF6FF', color: '#0369A1' };
 }
 
@@ -57,8 +61,8 @@ export default function CrmLogsModule() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Logs de residentes</h2>
-        <p className="text-sm mt-1" style={{ color: '#64748B' }}>Registro de borrados y cambios de estado del CRM.</p>
+        <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Logs del CRM</h2>
+        <p className="text-sm mt-1" style={{ color: '#64748B' }}>Registro de incidencias y cambios importantes realizados en el CRM.</p>
       </div>
 
       {loading && (
@@ -88,7 +92,10 @@ export default function CrmLogsModule() {
           <div className="divide-y" style={{ borderColor: '#F1F5F9' }}>
             {logs.map((log) => {
               const style = eventStyle(log.evento);
-              const residentName = typeof log.metadata?.residente_nombre === 'string' ? log.metadata.residente_nombre : 'Residente';
+              const residentNames = Array.isArray(log.metadata?.residente_nombres)
+                ? log.metadata.residente_nombres.filter((value): value is string => typeof value === 'string').join(', ')
+                : '';
+              const residentName = residentNames || (typeof log.metadata?.residente_nombre === 'string' ? log.metadata.residente_nombre : 'Residente');
               return (
                 <div key={log.id} className="grid grid-cols-1 md:grid-cols-[1fr_1.2fr_1fr_1fr] gap-3 md:gap-4 px-5 py-4">
                   <div className="flex items-center gap-2">

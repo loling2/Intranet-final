@@ -3,7 +3,7 @@ import { supabase } from '../supabaseClient';
 import MantenimientoIncidencias from './MantenimientoIncidencias';
 import {
   AlertCircle, Plus, X, Clock, Search, Building2, Calendar,
-  AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, KeyRound, FileImage, UserRound, Wrench,
+  AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Trash2, KeyRound, FileImage, UserRound, Wrench, Pencil,
 } from 'lucide-react';
 
 interface Props {
@@ -16,9 +16,11 @@ type FormKind = 'residente' | 'mantenimiento';
 interface Incidencia {
   id: string;
   usuario_servicio_id: string;
+  usuario_servicio_ids: string[];
   centro_id: string | null;
   titulo: string;
   descripcion: string;
+  resolucion: string;
   estado: string;
   prioridad: string;
   fecha: string;
@@ -61,12 +63,17 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const [residentes, setResidentes] = useState<{ id: string; nombre: string }[]>([]);
 
   // Form
-  const [formResidente, setFormResidente] = useState('');
+  const [formResidentes, setFormResidentes] = useState<string[]>([]);
   const [formCentro, setFormCentro] = useState('');
   const [formTitulo, setFormTitulo] = useState('');
   const [formDescripcion, setFormDescripcion] = useState('');
+  const [formResolucion, setFormResolucion] = useState('');
   const [formEstado, setFormEstado] = useState('pendiente');
   const [formPrioridad, setFormPrioridad] = useState('normal');
+  const [editingIncident, setEditingIncident] = useState<Incidencia | null>(null);
+  const [showIncidentPin, setShowIncidentPin] = useState(false);
+  const [incidentPin, setIncidentPin] = useState('');
+  const [incidentPinError, setIncidentPinError] = useState('');
   const [formSaving, setFormSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [formKind, setFormKind] = useState<FormKind>('residente');
@@ -80,16 +87,28 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const loadIncidencias = useCallback(async () => {
     setLoading(true);
     let query = supabase.from('crm_incidencias').select(`
-      id, usuario_servicio_id, centro_id, titulo, descripcion, estado, prioridad,
+      id, usuario_servicio_id, centro_id, titulo, descripcion, resolucion, estado, prioridad,
       fecha, fecha_resolucion, creado_por_nombre
     `);
     if (filterCentro) query = query.eq('centro_id', filterCentro);
     if (filterEstado) query = query.eq('estado', filterEstado);
     const { data } = await query.order('fecha', { ascending: false });
-    const rows = (data ?? []) as Omit<Incidencia, 'residente_nombre' | 'centro_nombre'>[];
+    const rows = (data ?? []) as Omit<Incidencia, 'residente_nombre' | 'centro_nombre' | 'usuario_servicio_ids'>[];
+
+    const relationMap: Record<string, string[]> = {};
+    if (rows.length > 0) {
+      const { data: relationData } = await supabase
+        .from('crm_incidencias_residentes')
+        .select('incidencia_id, usuario_servicio_id')
+        .in('incidencia_id', rows.map((row) => row.id));
+      for (const relation of (relationData ?? []) as { incidencia_id: string; usuario_servicio_id: string }[]) {
+        if (!relationMap[relation.incidencia_id]) relationMap[relation.incidencia_id] = [];
+        relationMap[relation.incidencia_id].push(relation.usuario_servicio_id);
+      }
+    }
 
     // Fetch resident names
-    const residentIds = [...new Set(rows.map(r => r.usuario_servicio_id))];
+    const residentIds = [...new Set(rows.flatMap((row) => relationMap[row.id] ?? [row.usuario_servicio_id]))];
     let residentMap: Record<string, string> = {};
     if (residentIds.length > 0) {
       const { data: resData } = await supabase
@@ -114,11 +133,15 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
       }
     }
 
-    const fullRows: Incidencia[] = rows.map(r => ({
-      ...r,
-      residente_nombre: residentMap[r.usuario_servicio_id] ?? 'Desconocido',
-      centro_nombre: r.centro_id ? (centroMap[r.centro_id] ?? null) : null,
-    }));
+    const fullRows: Incidencia[] = rows.map(r => {
+      const residentIdsForIncident = relationMap[r.id] ?? [r.usuario_servicio_id];
+      return {
+        ...r,
+        usuario_servicio_ids: residentIdsForIncident,
+        residente_nombre: residentIdsForIncident.map((id) => residentMap[id] ?? 'Desconocido').join(', '),
+        centro_nombre: r.centro_id ? (centroMap[r.centro_id] ?? null) : null,
+      };
+    });
     setIncidencias(fullRows);
     setLoading(false);
   }, [filterCentro, filterEstado]);
@@ -224,24 +247,53 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
       setShowMaintenancePin(true);
       return;
     }
-    if (!formResidente) { setFormError('Selecciona un residente'); return; }
+    if (formResidentes.length === 0) { setFormError('Selecciona al menos un residente'); return; }
     if (!formTitulo.trim()) { setFormError('El título es obligatorio'); return; }
-    setFormSaving(true); setFormError('');
+    setFormError('');
+    setIncidentPin('');
+    setIncidentPinError('');
+    setShowIncidentPin(true);
+  }
+
+  async function handleSaveIncidentWithPin() {
+    if (!incidentPin.trim()) { setIncidentPinError('Introduce el PIN para continuar.'); return; }
+    setFormSaving(true);
+    setIncidentPinError('');
     try {
-      const { error } = await supabase.from('crm_incidencias').insert({
-        usuario_servicio_id: formResidente,
-        centro_id: formCentro || null,
-        titulo: formTitulo.trim(),
-        descripcion: formDescripcion.trim(),
-        estado: formEstado,
-        prioridad: formPrioridad,
-        fecha: new Date().toISOString(),
-      });
+      const rpcName = editingIncident ? 'crm_editar_incidencia' : 'crm_crear_incidencia';
+      const rpcArgs = editingIncident
+        ? {
+            p_incidencia_id: editingIncident.id,
+            p_residente_ids: formResidentes,
+            p_centro_id: formCentro || null,
+            p_titulo: formTitulo.trim(),
+            p_descripcion: formDescripcion.trim(),
+            p_resolucion: formResolucion.trim(),
+            p_estado: formEstado,
+            p_prioridad: formPrioridad,
+            p_pin: incidentPin.trim(),
+          }
+        : {
+            p_residente_ids: formResidentes,
+            p_centro_id: formCentro || null,
+            p_titulo: formTitulo.trim(),
+            p_descripcion: formDescripcion.trim(),
+            p_resolucion: formResolucion.trim(),
+            p_estado: formEstado,
+            p_prioridad: formPrioridad,
+            p_pin: incidentPin.trim(),
+          };
+      const { error } = await supabase.rpc(rpcName, rpcArgs);
       if (error) throw error;
+      setShowIncidentPin(false);
       setShowModal(false);
+      setEditingIncident(null);
+      setIncidentPin('');
       await loadIncidencias();
-    } catch {
-      setFormError('No se pudo guardar la incidencia.');
+    } catch (error) {
+      console.error('resident incident save failed', error);
+      const message = error instanceof Error ? error.message : '';
+      setIncidentPinError(message.includes('PIN_INVALID') ? 'El PIN no es válido.' : 'No se pudo guardar la incidencia. Comprueba los datos e inténtalo de nuevo.');
     } finally {
       setFormSaving(false);
     }
@@ -290,14 +342,6 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
     }
   }
 
-  async function handleEstadoChange(inc: Incidencia, nuevoEstado: string) {
-    const update: Record<string, unknown> = { estado: nuevoEstado, updated_at: new Date().toISOString() };
-    if (nuevoEstado === 'resuelta') update.fecha_resolucion = new Date().toISOString();
-    else update.fecha_resolucion = null;
-    await supabase.from('crm_incidencias').update(update).eq('id', inc.id);
-    await loadIncidencias();
-  }
-
   async function handleDelete(inc: Incidencia) {
     await supabase.from('crm_incidencias').delete().eq('id', inc.id);
     setConfirmDelete(null);
@@ -310,16 +354,38 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const openNewIncident = () => {
     setShowModal(true);
     setShowMaintenancePin(false);
+    setShowIncidentPin(false);
+    setEditingIncident(null);
     setFormKind(incidentView);
     setFormError('');
-    setFormResidente('');
+    setFormResidentes([]);
     setFormCentro('');
     setFormTitulo('');
     setFormDescripcion('');
+    setFormResolucion('');
     setFormEstado('pendiente');
     setFormPrioridad('normal');
     setMaintenancePin('');
     setMaintenancePinError('');
+    setIncidentPin('');
+    setIncidentPinError('');
+  };
+
+  const openEditIncident = (inc: Incidencia) => {
+    setEditingIncident(inc);
+    setFormKind('residente');
+    setFormError('');
+    setFormResidentes(inc.usuario_servicio_ids);
+    setFormCentro(inc.centro_id ?? '');
+    setFormTitulo(inc.titulo);
+    setFormDescripcion(inc.descripcion ?? '');
+    setFormResolucion(inc.resolucion ?? '');
+    setFormEstado(inc.estado);
+    setFormPrioridad(inc.prioridad);
+    setIncidentPin('');
+    setIncidentPinError('');
+    setShowIncidentPin(false);
+    setShowModal(true);
   };
 
   return (
@@ -479,14 +545,9 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
                       <span className="text-xs flex-shrink-0" style={{ color: '#94A3B8' }}>{new Date(inc.fecha).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}</span>
                     </div>
                     {inc.descripcion && <p className="text-xs mb-2" style={{ color: '#475569' }}>{inc.descripcion}</p>}
+                    {inc.resolucion && <p className="text-xs mb-2" style={{ color: '#166534' }}><span className="font-semibold">Resolución:</span> {inc.resolucion}</p>}
                     <div className="flex items-center gap-2 pt-2" style={{ borderTop: '1px solid #F1F5F9' }}>
-                      <select value={inc.estado} onChange={e => handleEstadoChange(inc, e.target.value)}
-                        className="text-xs px-2 py-1 rounded-lg outline-none cursor-pointer"
-                        style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', color: '#0F172A' }}>
-                        <option value="pendiente">Pendiente</option>
-                        <option value="urgente">Urgente</option>
-                        <option value="resuelta">Resuelta</option>
-                      </select>
+                      <button onClick={() => openEditIncident(inc)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-blue-50" style={{ backgroundColor: '#EFF6FF', color: '#0369A1' }}><Pencil size={12} /> Editar</button>
                       {inc.fecha_resolucion && <span className="text-xs flex items-center gap-1" style={{ color: '#22C55E' }}><CheckCircle2 size={12} /> {new Date(inc.fecha_resolucion).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })}</span>}
                       {isAdmin && <button onClick={() => setConfirmDelete(inc)} className="ml-auto w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-red-50" style={{ color: '#DC2626' }}><Trash2 size={13} /></button>}
                     </div>
@@ -504,7 +565,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
           <div className="w-full max-w-lg rounded-2xl p-6 max-h-[90vh] overflow-y-auto" style={{ backgroundColor: '#FFFFFF' }}>
             <div className="flex items-center justify-between mb-5">
-              <h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Nueva incidencia</h3>
+              <h3 className="font-bold text-base" style={{ color: '#0F172A' }}>{editingIncident ? 'Editar incidencia' : 'Nueva incidencia'}</h3>
               <button onClick={() => setShowModal(false)} className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer hover:bg-slate-100" style={{ color: '#94A3B8' }}><X size={14} /></button>
             </div>
             <div className="space-y-4">
@@ -522,12 +583,18 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
               </div>
               <div className={formKind === 'residente' ? 'space-y-4' : 'hidden'}>
               <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Residente *</label>
-                <select value={formResidente} onChange={e => setFormResidente(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg text-sm outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }}>
-                  <option value="">Selecciona un residente...</option>
-                  {residentes.map(r => <option key={r.id} value={r.id}>{r.nombre}</option>)}
-                </select>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Residentes * <span className="font-normal">(puedes seleccionar varios)</span></label>
+                <div className="max-h-40 overflow-y-auto space-y-1 rounded-lg p-1" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC' }}>
+                  {residentes.map((residente) => {
+                    const selected = formResidentes.includes(residente.id);
+                    return <button key={residente.id} type="button" onClick={() => setFormResidentes((current) => selected ? current.filter((id) => id !== residente.id) : [...current, residente.id])}
+                      className="w-full text-left px-3 py-2 rounded-md text-sm cursor-pointer transition-colors"
+                      style={{ backgroundColor: selected ? '#DBEAFE' : 'transparent', color: selected ? '#1D4ED8' : '#475569', border: `1px solid ${selected ? '#93C5FD' : 'transparent'}` }}>
+                      <span className="mr-2">{selected ? '✓' : '○'}</span>{residente.nombre}
+                    </button>;
+                  })}
+                </div>
+                <p className="text-xs mt-1" style={{ color: '#64748B' }}>{formResidentes.length === 0 ? 'No hay residentes seleccionados' : `${formResidentes.length} residente(s) seleccionado(s)`}</p>
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Centro</label>
@@ -548,6 +615,12 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
                 <textarea value={formDescripcion} onChange={e => setFormDescripcion(e.target.value)} rows={3}
                   className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }}
                   placeholder="Describe la incidencia..." />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Resolución</label>
+                <textarea value={formResolucion} onChange={e => setFormResolucion(e.target.value)} rows={3}
+                  className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }}
+                  placeholder="Indica cómo se ha resuelto o qué medidas se han tomado..." />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -598,13 +671,31 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
                 <button onClick={handleSave} disabled={formSaving}
                   className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer transition-all disabled:opacity-60"
                   style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
-                  {formSaving ? 'Guardando...' : formKind === 'mantenimiento' ? 'Continuar con PIN' : 'Guardar incidencia'}
+                  {formSaving ? 'Guardando...' : 'Continuar con PIN'}
                 </button>
                 <button onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer hover:bg-slate-100" style={{ color: '#64748B' }}>
                   Cancelar
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showIncidentPin && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }}>
+          <div className="w-full max-w-sm rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}>
+            <div className="flex items-start gap-3 mb-5">
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#EFF6FF' }}><KeyRound size={18} style={{ color: '#0369A1' }} /></div>
+              <div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>{editingIncident ? 'Confirmar edición' : 'Confirmar incidencia'}</h3><p className="text-sm mt-1" style={{ color: '#64748B' }}>Introduce un PIN activo para guardar la incidencia y dejar constancia de quién {editingIncident ? 'la edita' : 'la registra'}.</p></div>
+            </div>
+            <label className="block text-xs font-semibold mb-1.5" style={{ color: '#475569' }}>PIN de seguridad</label>
+            <input autoFocus type="password" inputMode="numeric" maxLength={12} value={incidentPin} onChange={(event) => setIncidentPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleSaveIncidentWithPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />
+            {incidentPinError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{incidentPinError}</p>}
+            <div className="flex justify-end gap-2 mt-6">
+              <button onClick={() => { setShowIncidentPin(false); setIncidentPin(''); setIncidentPinError(''); }} disabled={formSaving} className="px-4 py-2 rounded-lg text-sm font-medium cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button>
+              <button onClick={() => void handleSaveIncidentWithPin()} disabled={formSaving} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>{formSaving ? 'Guardando...' : editingIncident ? 'Guardar cambios' : 'Guardar incidencia'}</button>
             </div>
           </div>
         </div>

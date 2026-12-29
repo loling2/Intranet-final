@@ -29,11 +29,22 @@ const TIPO_CONFIG: Record<string, { label: string; icon: typeof AlertTriangle; c
   caida: { label: 'Caída', icon: AlertTriangle, color: '#DC2626', bg: '#FEF2F2' },
   ambulancia: { label: 'Ambulancia', icon: Ambulance, color: '#DC2626', bg: '#FEF2F2' },
   medicacion: { label: 'Medicación', icon: Pill, color: '#D97706', bg: '#FFFBEB' },
+  fugas: { label: 'Fugas', icon: AlertTriangle, color: '#0369A1', bg: '#EFF6FF' },
+  medicas: { label: 'Médicas', icon: Heart, color: '#BE123C', bg: '#FFF1F2' },
+  incidencias_externas: { label: 'Incidencias Externas', icon: Activity, color: '#0F766E', bg: '#F0FDFA' },
   emergencia: { label: 'Emergencia', icon: Phone, color: '#DC2626', bg: '#FEF2F2' },
   otra: { label: 'Otra', icon: AlertTriangle, color: '#475569', bg: '#F1F5F9' },
 };
 
-const TIPOS_NUEVA_INCIDENCIA = ['alteracion_conducta', 'derivacion_hospitalaria', 'caidas', 'otro'];
+const TIPOS_NUEVA_INCIDENCIA = [
+  'alteracion_conducta',
+  'derivacion_hospitalaria',
+  'caidas',
+  'fugas',
+  'medicas',
+  'incidencias_externas',
+  'otro',
+];
 
 const GRAVEDAD_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
   leve: { label: 'Leve', color: '#16A34A', bg: '#F0FDF4' },

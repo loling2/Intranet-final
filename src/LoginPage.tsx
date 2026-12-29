@@ -1325,7 +1325,33 @@ export default function LoginPage() {
     fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
       .then((response) => response.ok ? response.json() as Promise<{ version?: unknown }> : null)
       .then((data) => {
-        if (typeof data?.version === 'string' && data.version.startsWith('v')) setLatestVersion(data.version);
+        if (typeof data?.version === 'string' && data.version.startsWith('v')) {
+          const remoteVersion = data.version;
+          setLatestVersion(remoteVersion);
+          if (isVersionNewer(remoteVersion, APP_VERSION)) {
+            // One-shot per session (per target version) so the reload cannot loop
+            const flagKey = `cache_bust_${remoteVersion}`;
+            let alreadyDone = false;
+            try { alreadyDone = sessionStorage.getItem(flagKey) === '1'; } catch { /* storage blocked */ }
+            if (!alreadyDone) {
+              try { sessionStorage.setItem(flagKey, '1'); } catch { /* storage blocked */ }
+              void (async () => {
+                try {
+                  if ('caches' in window) {
+                    const keys = await caches.keys();
+                    await Promise.all(keys.map((k) => caches.delete(k)));
+                  }
+                  if (navigator.serviceWorker?.getRegistrations) {
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map((r) => r.unregister()));
+                  }
+                } catch { /* best-effort cleanup */ }
+                try { localStorage.removeItem('app_version'); } catch { /* storage blocked */ }
+                window.location.reload();
+              })();
+            }
+          }
+        }
       })
       .catch(() => undefined);
   }, []);

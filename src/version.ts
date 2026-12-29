@@ -1,6 +1,14 @@
-export const APP_VERSION = 'v1.0.23';
+export const APP_VERSION = 'v1.0.24';
 
 export const VERSION_HISTORY: { version: string; date: string; changes: string[] }[] = [
+  {
+    version: 'v1.0.24',
+    date: '2026-12-29',
+    changes: [
+      'Botón "+" para duplicar una toma de medicación en otra tanda visible de nuevo',
+      'Limpieza forzada de caché del navegador y recarga automática una vez por sesión al detectar versión nueva',
+    ],
+  },
   {
     version: 'v1.0.23',
     date: '2026-12-10',

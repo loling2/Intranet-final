@@ -40,6 +40,10 @@ function formatDateISO(d: Date): string {
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+
+function normalizeSearchValue(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-ES');
+}
 const ESTADO_COLORS: Record<string, { bg: string; text: string; dot: string; label: string }> = {
   pendiente: { bg: '#FEF3C7', text: '#92400E', dot: '#F59E0B', label: 'Pendiente' },
   urgente: { bg: '#FEE2E2', text: '#991B1B', dot: '#EF4444', label: 'Urgente' },
@@ -61,6 +65,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
 
   // Residentes para el modal
   const [residentes, setResidentes] = useState<{ id: string; nombre: string }[]>([]);
+  const [residentSearch, setResidentSearch] = useState('');
 
   // Form
   const [formResidentes, setFormResidentes] = useState<string[]>([]);
@@ -156,6 +161,10 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
 
   useEffect(() => { loadIncidencias(); }, [loadIncidencias]);
   useEffect(() => { loadResidentes(); }, [loadResidentes]);
+
+  const filteredResidentes = residentes.filter((residente) =>
+    normalizeSearchValue(residente.nombre).includes(normalizeSearchValue(residentSearch.trim()))
+  );
 
   // Filter by year and search
   const filteredIncidencias = incidencias.filter(i => {
@@ -358,6 +367,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
     setEditingIncident(null);
     setFormKind(incidentView);
     setFormError('');
+    setResidentSearch('');
     setFormResidentes([]);
     setFormCentro('');
     setFormTitulo('');
@@ -375,6 +385,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
     setEditingIncident(inc);
     setFormKind('residente');
     setFormError('');
+    setResidentSearch('');
     setFormResidentes(inc.usuario_servicio_ids);
     setFormCentro(inc.centro_id ?? '');
     setFormTitulo(inc.titulo);
@@ -584,8 +595,22 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
               <div className={formKind === 'residente' ? 'space-y-4' : 'hidden'}>
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Residentes * <span className="font-normal">(puedes seleccionar varios)</span></label>
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg mb-2" style={{ border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF' }}>
+                  <Search size={15} style={{ color: '#64748B' }} />
+                  <input
+                    type="text"
+                    value={residentSearch}
+                    onChange={(event) => setResidentSearch(event.target.value)}
+                    placeholder="Buscar por nombre..."
+                    className="flex-1 bg-transparent text-sm outline-none"
+                    style={{ color: '#0F172A' }}
+                  />
+                  {residentSearch && <button type="button" onClick={() => setResidentSearch('')} className="cursor-pointer" style={{ color: '#94A3B8' }} aria-label="Limpiar búsqueda"><X size={14} /></button>}
+                </div>
                 <div className="max-h-40 overflow-y-auto space-y-1 rounded-lg p-1" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC' }}>
-                  {residentes.map((residente) => {
+                  {filteredResidentes.length === 0 ? (
+                    <p className="px-3 py-3 text-xs" style={{ color: '#64748B' }}>No se encontraron residentes.</p>
+                  ) : filteredResidentes.map((residente) => {
                     const selected = formResidentes.includes(residente.id);
                     return <button key={residente.id} type="button" onClick={() => setFormResidentes((current) => selected ? current.filter((id) => id !== residente.id) : [...current, residente.id])}
                       className="w-full text-left px-3 py-2 rounded-md text-sm cursor-pointer transition-colors"
@@ -594,7 +619,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
                     </button>;
                   })}
                 </div>
-                <p className="text-xs mt-1" style={{ color: '#64748B' }}>{formResidentes.length === 0 ? 'No hay residentes seleccionados' : `${formResidentes.length} residente(s) seleccionado(s)`}</p>
+                <p className="text-xs mt-1" style={{ color: '#64748B' }}>{formResidentes.length === 0 ? 'No hay residentes seleccionados' : `${formResidentes.length} residente(s) seleccionado(s). Puedes seguir buscando y añadir más.`}</p>
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Centro</label>

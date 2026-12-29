@@ -59,6 +59,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const [filterYear, setFilterYear] = useState(new Date().getFullYear());
   const [searchQuery, setSearchQuery] = useState('');
   const [calendarDate, setCalendarDate] = useState(new Date());
+  const [selectedDateISO, setSelectedDateISO] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [incidentView, setIncidentView] = useState<'residente' | 'mantenimiento'>('residente');
   const [confirmDelete, setConfirmDelete] = useState<Incidencia | null>(null);
@@ -177,6 +178,10 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
     return true;
   });
 
+  const displayedIncidencias = selectedDateISO
+    ? filteredIncidencias.filter((incidencia) => formatDateISO(new Date(incidencia.fecha)) === selectedDateISO)
+    : filteredIncidencias;
+
   // Calendar
   const year = calendarDate.getFullYear();
   const month = calendarDate.getMonth();
@@ -209,19 +214,30 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
     return null;
   }
 
-  const prevMonth = () => setCalendarDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setCalendarDate(new Date(year, month + 1, 1));
-  const goToday = () => setCalendarDate(new Date());
+  const prevMonth = () => {
+    setCalendarDate(new Date(year, month - 1, 1));
+    setSelectedDateISO(null);
+  };
+  const nextMonth = () => {
+    setCalendarDate(new Date(year, month + 1, 1));
+    setSelectedDateISO(null);
+  };
+  const goToday = () => {
+    const today = new Date();
+    setCalendarDate(today);
+    setSelectedDateISO(formatDateISO(today));
+  };
+  const clearDateFilter = () => setSelectedDateISO(null);
 
   // Stats
   const stats = {
-    total: filteredIncidencias.length,
-    pendientes: filteredIncidencias.filter(i => i.estado === 'pendiente').length,
-    urgentes: filteredIncidencias.filter(i => i.estado === 'urgente').length,
-    resueltas: filteredIncidencias.filter(i => i.estado === 'resuelta').length,
-  noResueltas: filteredIncidencias.filter(i => i.estado !== 'resuelta').length,
-  tasaResolucion: filteredIncidencias.length > 0
-      ? Math.round((filteredIncidencias.filter(i => i.estado === 'resuelta').length / filteredIncidencias.length) * 100)
+    total: displayedIncidencias.length,
+    pendientes: displayedIncidencias.filter(i => i.estado === 'pendiente').length,
+    urgentes: displayedIncidencias.filter(i => i.estado === 'urgente').length,
+    resueltas: displayedIncidencias.filter(i => i.estado === 'resuelta').length,
+  noResueltas: displayedIncidencias.filter(i => i.estado !== 'resuelta').length,
+  tasaResolucion: displayedIncidencias.length > 0
+      ? Math.round((displayedIncidencias.filter(i => i.estado === 'resuelta').length / displayedIncidencias.length) * 100)
       : 0,
   };
 
@@ -502,21 +518,23 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
             {calendarCells.map((cell, i) => {
               if (!cell.date || !cell.iso) return <div key={i} className="aspect-square" />;
               const isToday = cell.iso === todayISO;
+              const isSelected = cell.iso === selectedDateISO;
               const incs = incByDate[cell.iso] ?? [];
               const dotColor = dateDotColor(incs);
               return (
-                <div key={i}
-                  className="aspect-square rounded-lg flex flex-col items-center justify-center text-xs relative"
+                <button key={i} type="button" onClick={() => setSelectedDateISO(isSelected ? null : cell.iso)}
+                  className="aspect-square rounded-lg flex flex-col items-center justify-center text-xs relative cursor-pointer transition-colors"
                   style={{
-                    backgroundColor: isToday ? '#EFF6FF' : '#F8FAFC',
-                    color: isToday ? '#0369A1' : '#475569',
-                    border: isToday ? '1px solid #BFDBFE' : '1px solid transparent',
+                    backgroundColor: isSelected ? '#0369A1' : isToday ? '#EFF6FF' : '#F8FAFC',
+                    color: isSelected ? '#FFFFFF' : isToday ? '#0369A1' : '#475569',
+                    border: isSelected ? '1px solid #0369A1' : isToday ? '1px solid #BFDBFE' : '1px solid transparent',
+                    boxShadow: isSelected ? '0 2px 6px rgba(3,105,161,0.35)' : 'none',
                   }}
                   title={incs.length > 0 ? `${incs.length} incidencia(s)` : ''}>
                   <span className="font-medium">{cell.date!.getDate()}</span>
-                  {dotColor && <span className="absolute bottom-1 w-2 h-2 rounded-full" style={{ backgroundColor: dotColor }} />}
-                  {incs.length > 1 && <span className="absolute top-0.5 right-1 text-[8px] font-bold" style={{ color: '#94A3B8' }}>{incs.length}</span>}
-                </div>
+                  {dotColor && <span className="absolute bottom-1 w-2 h-2 rounded-full" style={{ backgroundColor: isSelected ? '#FFFFFF' : dotColor }} />}
+                  {incs.length > 1 && <span className="absolute top-0.5 right-1 text-[8px] font-bold" style={{ color: isSelected ? '#FFFFFF' : '#94A3B8' }}>{incs.length}</span>}
+                </button>
               );
             })}
           </div>
@@ -531,16 +549,24 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
         {/* List */}
         <div className="rounded-2xl p-5" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Listado de incidencias ({filterYear})</h3>
-            <span className="text-xs" style={{ color: '#94A3B8' }}>{filteredIncidencias.length} registro(s)</span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Listado de incidencias ({filterYear})</h3>
+              {selectedDateISO && (
+                <span className="flex items-center gap-1 text-xs font-semibold px-2 py-1 rounded-md" style={{ backgroundColor: '#EFF6FF', color: '#0369A1' }}>
+                  {new Date(`${selectedDateISO}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                  <button type="button" onClick={clearDateFilter} className="flex items-center justify-center cursor-pointer" style={{ color: '#0369A1' }} aria-label="Quitar filtro de día"><X size={12} /></button>
+                </span>
+              )}
+            </div>
+            <span className="text-xs" style={{ color: '#94A3B8' }}>{displayedIncidencias.length} registro(s)</span>
           </div>
           {loading ? (
             <div className="text-center py-8"><Clock size={20} className="mx-auto mb-2 animate-spin" style={{ color: '#0369A1' }} /><p className="text-xs" style={{ color: '#64748B' }}>Cargando...</p></div>
-          ) : filteredIncidencias.length === 0 ? (
-            <div className="text-center py-8"><AlertCircle size={28} className="mx-auto mb-2" style={{ color: '#CBD5E1' }} /><p className="text-xs font-medium" style={{ color: '#475569' }}>Sin incidencias en {filterYear}</p></div>
+          ) : displayedIncidencias.length === 0 ? (
+            <div className="text-center py-8"><AlertCircle size={28} className="mx-auto mb-2" style={{ color: '#CBD5E1' }} /><p className="text-xs font-medium" style={{ color: '#475569' }}>{selectedDateISO ? `Sin incidencias el ${new Date(`${selectedDateISO}T00:00:00`).toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : `Sin incidencias en ${filterYear}`}</p></div>
           ) : (
             <div className="space-y-3 max-h-[450px] overflow-y-auto">
-              {filteredIncidencias.map(inc => {
+              {displayedIncidencias.map(inc => {
                 const colors = ESTADO_COLORS[inc.estado] ?? ESTADO_COLORS.pendiente;
                 return (
                   <div key={inc.id} className="rounded-xl p-4" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>

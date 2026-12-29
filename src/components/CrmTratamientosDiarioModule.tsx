@@ -6,7 +6,6 @@ import CrmMedicacionTomaRow, { CrmTomaRegistradaItem, type TomaRegistro } from '
 import CrmRescateModal, { type ResidenteOption } from './CrmRescateModal';
 import CrmQrImpresionTurnoModal, { type EntradaQr } from './CrmQrImpresionTurnoModal';
 import CrmQrLectorModal, { type ResultadoLectura } from './CrmQrLectorModal';
-import { obtenerAutorActual } from '../lib/crmAutor';
 
 interface TratamientoDiario {
   id: string;
@@ -210,23 +209,25 @@ export default function CrmTratamientosDiarioModule() {
   const guardarToma = async (medicacionId: string, tomada: boolean, anotacion: string): Promise<boolean> => {
     setGuardandoId(medicacionId);
     setError('');
-    const { userId, nombre } = await obtenerAutorActual();
-    const updatedAt = new Date().toISOString();
     const textoAnotacion = tomada ? '' : anotacion;
-    const { error: err } = await supabase
-      .from('crm_tratamiento_tomas')
-      .upsert(
-        { medicacion_id: medicacionId, fecha: diaIso, tomada, anotacion: textoAnotacion, registrado_por: userId, registrado_por_nombre: nombre, updated_at: updatedAt },
-        { onConflict: 'medicacion_id,fecha' },
-      );
+    const { data, error: err } = await supabase.rpc('crm_guardar_toma', {
+      p_medicacion_id: medicacionId,
+      p_fecha: diaIso,
+      p_tomada: tomada,
+      p_anotacion: textoAnotacion,
+    });
     setGuardandoId(null);
     if (err) {
-      setError('No se pudo guardar el registro. Inténtalo de nuevo.');
+      console.error('Error al guardar la toma', err);
+      setError(err.message === 'INYECTABLE_NO_AUTORIZADO'
+        ? 'Esta medicación inyectable solo puede marcarla como administrada personal de enfermería o medicina.'
+        : 'No se pudo guardar el registro. Inténtalo de nuevo.');
       return false;
     }
+    const resultado = (data as { out_autorizado_por: string; out_updated_at: string }[] | null)?.[0];
     setTomas((prev) => ({
       ...prev,
-      [medicacionId]: { medicacionId, tomada, anotacion: textoAnotacion, registradoPorNombre: nombre, updatedAt },
+      [medicacionId]: { medicacionId, tomada, anotacion: textoAnotacion, registradoPorNombre: resultado?.out_autorizado_por ?? 'Usuario', updatedAt: resultado?.out_updated_at ?? new Date().toISOString() },
     }));
     return true;
   };
@@ -356,7 +357,9 @@ export default function CrmTratamientosDiarioModule() {
       console.error('Error al confirmar las medicaciones', err);
       setError(err.message === 'PIN_INCORRECTO'
         ? 'El PIN no es válido o no está activo en la intranet.'
-        : 'No se pudo confirmar la selección. Inténtalo de nuevo.');
+        : err.message === 'INYECTABLE_NO_AUTORIZADO'
+          ? 'La medicación inyectable solo puede confirmarla como administrada personal de enfermería o medicina.'
+          : 'No se pudo confirmar la selección. Inténtalo de nuevo.');
       return;
     }
     const resultado = (data as { out_guardadas: number; out_autorizado_por: string }[] | null)?.[0];

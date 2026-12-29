@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabaseClient';
-import { Plus, Pencil, Trash2, Loader2, AlertCircle, Pill } from 'lucide-react';
+import { Plus, Pencil, Trash2, Loader2, AlertCircle, Pill, AlertTriangle } from 'lucide-react';
 import CrmTratamientoForm, { type TratamientoRecord } from './CrmTratamientoForm';
 import CrmTratamientoPermisos from './CrmTratamientoPermisos';
 
@@ -14,11 +14,19 @@ export interface Medicacion {
   frecuencia_horas: number | null;
   pauta: Pauta;
   orden: number;
+  inyectable: boolean;
 }
 
 export interface Tratamiento extends TratamientoRecord {
   estado: 'en_proceso' | 'finalizado';
   crm_tratamiento_medicaciones: Medicacion[];
+}
+
+interface RescateLinea {
+  id: string;
+  nombre: string;
+  dosis: string;
+  indicaciones: string;
 }
 
 interface Props {
@@ -38,6 +46,9 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Tratamiento | null>(null);
+  const [rescateLineas, setRescateLineas] = useState<RescateLinea[]>([]);
+  const [rescateObservaciones, setRescateObservaciones] = useState('');
+  const [rescateOnly, setRescateOnly] = useState(false);
 
   const canEdit = nivel === 'total' || nivel === 'editar';
   const canManagePermisos = nivel === 'total';
@@ -46,6 +57,15 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
     const { data, error: err } = await supabase.rpc('get_crm_tratamiento_nivel', { p_usuario_servicio_id: usuarioId });
     setNivel(err ? null : ((data as Nivel | null) ?? null));
     setNivelLoaded(true);
+  }, [usuarioId]);
+
+  const loadRescate = useCallback(async () => {
+    const [rescateResult, lineasResult] = await Promise.all([
+      supabase.from('crm_residente_rescates').select('observaciones').eq('usuario_servicio_id', usuarioId).maybeSingle(),
+      supabase.from('crm_rescate_lineas').select('id, nombre, dosis, indicaciones').eq('usuario_servicio_id', usuarioId).order('orden'),
+    ]);
+    setRescateObservaciones(rescateResult.error ? '' : rescateResult.data?.observaciones ?? '');
+    setRescateLineas(lineasResult.error ? [] : (lineasResult.data ?? []) as RescateLinea[]);
   }, [usuarioId]);
 
   const loadTratamientos = useCallback(async () => {
@@ -68,7 +88,8 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
   useEffect(() => {
     loadNivel();
     loadTratamientos();
-  }, [loadNivel, loadTratamientos]);
+    loadRescate();
+  }, [loadNivel, loadTratamientos, loadRescate]);
 
   useEffect(() => {
     if (nivelLoaded && nivel === null) setSubTab('en_proceso');
@@ -121,7 +142,7 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
         </div>
         {subTab !== 'permisos' && canEdit && (
           <button
-            onClick={() => { setEditing(null); setFormOpen(true); }}
+            onClick={() => { setRescateOnly(false); setEditing(null); setFormOpen(true); }}
             className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer"
             style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}
           >
@@ -131,6 +152,19 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
       </div>
 
       {error && <p className="flex items-center gap-1.5 text-xs" style={{ color: '#DC2626' }}><AlertCircle size={12} />{error}</p>}
+
+      {subTab !== 'permisos' && (
+        <section className="rounded-xl p-4" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA' }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <AlertTriangle size={17} style={{ color: '#C2410C', marginTop: 2 }} />
+              <div><h3 className="text-sm font-bold" style={{ color: '#9A3412' }}>Rescate permanente</h3><p className="text-xs mt-1" style={{ color: '#7C2D12' }}>Siempre visible para este residente y sin fecha de caducidad.</p></div>
+            </div>
+            {canEdit && <button type="button" onClick={() => { setRescateOnly(true); setEditing(null); setFormOpen(true); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#C2410C', border: '1px solid #FDBA74' }}><Pencil size={13} />Modificar</button>}
+          </div>
+          {rescateLineas.length === 0 && !rescateObservaciones.trim() ? <p className="text-xs mt-3" style={{ color: '#9A3412' }}>No hay rescate asignado.</p> : <div className="mt-3 space-y-1.5">{rescateLineas.map(linea => <div key={linea.id} className="flex flex-wrap items-center gap-2 text-xs" style={{ color: '#431407' }}><Pill size={12} style={{ color: '#C2410C' }} /><span className="font-semibold">{linea.nombre}</span>{linea.dosis && <span>· {linea.dosis}</span>}{linea.indicaciones && <span style={{ color: '#9A3412' }}>· {linea.indicaciones}</span>}</div>)}{rescateObservaciones && <p className="text-xs pt-1" style={{ color: '#9A3412' }}>{rescateObservaciones}</p>}</div>}
+        </section>
+      )}
 
       {subTab === 'permisos' && canManagePermisos ? (
         <CrmTratamientoPermisos usuarioId={usuarioId} />
@@ -153,7 +187,7 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
                 </div>
                 {canEdit && (
                   <div className="flex gap-1 shrink-0">
-                    <button onClick={() => { setEditing(tratamiento); setFormOpen(true); }} className="p-1.5 rounded-md cursor-pointer" title="Editar" style={{ color: '#0369A1' }}><Pencil size={14} /></button>
+                    <button onClick={() => { setRescateOnly(false); setEditing(tratamiento); setFormOpen(true); }} className="p-1.5 rounded-md cursor-pointer" title="Editar" style={{ color: '#0369A1' }}><Pencil size={14} /></button>
                     <button onClick={() => handleDelete(tratamiento)} className="p-1.5 rounded-md cursor-pointer" title="Eliminar" style={{ color: '#DC2626' }}><Trash2 size={14} /></button>
                   </div>
                 )}
@@ -178,8 +212,9 @@ export default function CrmTratamientosModule({ usuarioId }: Props) {
         <CrmTratamientoForm
           usuarioId={usuarioId}
           tratamiento={editing}
-          onClose={() => setFormOpen(false)}
-          onSaved={() => { setFormOpen(false); loadTratamientos(); }}
+          soloRescate={rescateOnly}
+          onClose={() => { setFormOpen(false); setRescateOnly(false); }}
+          onSaved={() => { setFormOpen(false); setRescateOnly(false); loadTratamientos(); loadRescate(); }}
         />
       )}
     </div>

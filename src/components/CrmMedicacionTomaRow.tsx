@@ -30,6 +30,7 @@ export default function CrmMedicacionTomaRow({ residente, tratamiento, medicacio
         <p className="flex items-center gap-1.5 text-xs mt-1 flex-wrap" style={{ color: '#1E293B' }}>
           <Pill size={12} style={{ color: '#0369A1' }} />
           <span className="font-medium">{medicacion.nombre}</span>
+          {medicacion.inyectable && <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold" style={{ backgroundColor: '#FFF7ED', color: '#C2410C' }}>Inyectable</span>}
           {medicacion.dosis && <span style={{ color: '#64748B' }}>· {medicacion.dosis}</span>}
         </p>
         <p className="text-xs mt-1" style={{ color: '#64748B' }}>
@@ -113,7 +114,7 @@ export function CrmTomaRegistradaItem({ residente, medicacion, registro }: { res
           {registro.tomada ? 'Tomada' : 'No tomada'}
         </span>
       </div>
-      <p className="text-xs" style={{ color: '#1E293B' }}>{medicacion.nombre}{medicacion.dosis ? ` · ${medicacion.dosis}` : ''}</p>
+      <p className="text-xs" style={{ color: '#1E293B' }}>{medicacion.nombre}{medicacion.inyectable ? ' · Inyectable' : ''}{medicacion.dosis ? ` · ${medicacion.dosis}` : ''}</p>
       {!registro.tomada && registro.anotacion && <p className="text-xs" style={{ color: '#B91C1C' }}>{registro.anotacion}</p>}
       <p className="text-[11px]" style={{ color: '#64748B' }}>
         Registrado por {registro.registradoPorNombre || 'usuario'} a las {hora}

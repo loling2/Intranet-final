@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import { X, AlertTriangle } from 'lucide-react';
 import { obtenerAutorActual } from '../lib/crmAutor';
@@ -35,6 +35,30 @@ export default function CrmRescateModal({ residentes, residenteInicialId, onClos
   const [descripcion, setDescripcion] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelado = false;
+    if (!residenteId) {
+      setMedicacion('');
+      setDosis('');
+      setDescripcion('');
+      return () => { cancelado = true; };
+    }
+    Promise.all([
+      supabase.from('crm_residente_rescates').select('observaciones').eq('usuario_servicio_id', residenteId).maybeSingle(),
+      supabase.from('crm_rescate_lineas').select('nombre, dosis, indicaciones').eq('usuario_servicio_id', residenteId).order('orden'),
+    ]).then(([rescateResult, lineasResult]) => {
+      if (cancelado) return;
+      const lineas = lineasResult.error ? [] : lineasResult.data ?? [];
+      setMedicacion(lineas.map((linea) => linea.nombre).filter(Boolean).join(' · '));
+      setDosis(lineas.map((linea) => linea.dosis).filter(Boolean).join(' · '));
+      setDescripcion([
+        rescateResult.error ? '' : rescateResult.data?.observaciones ?? '',
+        ...lineas.map((linea) => linea.indicaciones).filter(Boolean),
+      ].filter(Boolean).join('\n'));
+    });
+    return () => { cancelado = true; };
+  }, [residenteId]);
 
   const requiereMedicacion = metodo === 'quimico' || metodo === 'ambos';
 
@@ -104,6 +128,7 @@ export default function CrmRescateModal({ residentes, residenteInicialId, onClos
           )}
           <div>
             <label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Motivo y detalle del tratamiento *</label>
+            <p className="text-[11px] mb-1" style={{ color: '#9A3412' }}>Al elegir un usuario se carga su rescate permanente, si tiene uno asignado.</p>
             <textarea value={descripcion} onChange={(e) => setDescripcion(e.target.value)} rows={4} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={inputStyle} placeholder="Qué ocurrió, qué se aplicó y cómo evolucionó..." />
           </div>
           {error && <p className="text-xs" style={{ color: '#DC2626' }}>{error}</p>}

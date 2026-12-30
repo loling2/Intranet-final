@@ -6,6 +6,7 @@ interface Props {
   usuarioId: string;
   autorNombre: string;
   isAdmin: boolean;
+  canEdit: boolean;
 }
 
 interface Pauta {
@@ -26,7 +27,7 @@ const PROFESIONALES: Record<string, string> = {
   coordinacion: 'Coordinación', otra: 'Otra',
 };
 
-export default function CrmPautasModule({ usuarioId, autorNombre, isAdmin }: Props) {
+export default function CrmPautasModule({ usuarioId, autorNombre, isAdmin, canEdit }: Props) {
   const [pautas, setPautas] = useState<Pauta[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -82,11 +83,11 @@ export default function CrmPautasModule({ usuarioId, autorNombre, isAdmin }: Pro
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Pautas e indicaciones profesionales</h3>
-        <button onClick={() => setShowForm(true)}
+        {canEdit && <button onClick={() => setShowForm(true)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all"
           style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
           <Plus size={12} />Nueva pauta
-        </button>
+        </button>}
       </div>
 
       {loading ? (
@@ -113,10 +114,10 @@ export default function CrmPautasModule({ usuarioId, autorNombre, isAdmin }: Pro
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <button onClick={() => handleToggleActiva(p)} className="text-xs font-medium cursor-pointer px-2 py-1 rounded-md"
+                  {canEdit && <button onClick={() => handleToggleActiva(p)} className="text-xs font-medium cursor-pointer px-2 py-1 rounded-md"
                     style={{ backgroundColor: p.activa ? '#FEF2F2' : '#F0FDF4', color: p.activa ? '#DC2626' : '#16A34A' }}>
                     {p.activa ? 'Desactivar' : 'Activar'}
-                  </button>
+                  </button>}
                   {isAdmin && <button onClick={() => handleDelete(p.id)} className="w-6 h-6 rounded-md flex items-center justify-center cursor-pointer hover:bg-red-50" style={{ color: '#DC2626' }}><Trash2 size={12} /></button>}
                 </div>
               </div>

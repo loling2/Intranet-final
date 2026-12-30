@@ -37,6 +37,11 @@ export const CRM_FICHA_PESTANAS: CrmPestanaDef[] = [
 export const CRM_TODAS_PESTANAS = Array.from(new Set([...CRM_PANEL_PESTANAS, ...CRM_FICHA_PESTANAS].map((p) => p.key)));
 
 const CRM_PESTANAS_SIN_PERMISOS = CRM_TODAS_PESTANAS.filter((k) => k !== 'permisos');
+const CRM_FICHA_LECTURA_GENERAL = ['contactos', 'medico', 'pautas'];
+
+function incluirPestanasDeLecturaGeneral(pestanas: string[]): string[] {
+  return Array.from(new Set([...pestanas, ...CRM_FICHA_LECTURA_GENERAL]));
+}
 
 /** Pestañas CRM visibles para el usuario. Admin y RRHH ven todas; sin perfil de puesto ven todas salvo Permisos. */
 export async function fetchCrmPestanasPermitidas(userId: string): Promise<string[]> {
@@ -57,5 +62,5 @@ export async function fetchCrmPestanasPermitidas(userId: string): Promise<string
   if (!perfil) return CRM_PESTANAS_SIN_PERMISOS;
 
   const filas = (perfil as unknown as { crm_perfil_pestanas: { pestana: string; activo: boolean }[] }).crm_perfil_pestanas ?? [];
-  return filas.filter((f) => f.activo).map((f) => f.pestana);
+  return incluirPestanasDeLecturaGeneral(filas.filter((f) => f.activo).map((f) => f.pestana));
 }

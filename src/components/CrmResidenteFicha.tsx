@@ -681,10 +681,10 @@ export default function CrmResidenteFicha(props: Props) {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm" style={{ color: '#0F172A' }}>Familiares y contactos de emergencia</h3>
-            <button onClick={() => { setEditingContactoId(null); setContactoForm({ nombre: '', parentesco: '', relacion_juridica: '', telefono: '', email: '', es_principal: false }); setShowContactoForm(true); }}
+            {canEdit && <button onClick={() => { setEditingContactoId(null); setContactoForm({ nombre: '', parentesco: '', relacion_juridica: '', telefono: '', email: '', es_principal: false }); setShowContactoForm(true); }}
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#0369A1', color: '#FFFFFF' }}>
               <Plus size={14} /> Añadir contacto
-            </button>
+            </button>}
           </div>
           {contactos.length === 0 ? (
             <div className="text-center py-12 rounded-xl" style={cardStyle}><Users size={32} className="mx-auto mb-3" style={{ color: '#CBD5E1' }} /><p className="text-sm font-medium" style={{ color: '#475569' }}>Sin contactos registrados</p></div>
@@ -707,10 +707,10 @@ export default function CrmResidenteFicha(props: Props) {
                     {c.email && <div className="flex items-center gap-2 text-xs" style={{ color: '#64748B' }}><Mail size={12} /> {c.email}</div>}
                     {c.relacion_juridica && <div className="flex items-center gap-2 text-xs" style={{ color: '#64748B' }}><Contact size={12} /> {c.relacion_juridica}</div>}
                   </div>
-                  <div className="flex gap-2 pt-2" style={{ borderTop: '1px solid #F1F5F9' }}>
+                  {canEdit && <div className="flex gap-2 pt-2" style={{ borderTop: '1px solid #F1F5F9' }}>
                     <button onClick={() => { setEditingContactoId(c.id); setContactoForm({ nombre: c.nombre, parentesco: c.parentesco, relacion_juridica: c.relacion_juridica, telefono: c.telefono, email: c.email, es_principal: c.es_principal }); setShowContactoForm(true); }} className="text-xs font-medium cursor-pointer" style={{ color: '#0369A1' }}>Editar</button>
                     <button onClick={() => deleteContacto(c.id)} className="flex items-center gap-1 ml-auto text-xs font-medium cursor-pointer" style={{ color: '#DC2626' }}><Trash2 size={12} /> Eliminar</button>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>
@@ -852,7 +852,7 @@ export default function CrmResidenteFicha(props: Props) {
         <div className="rounded-2xl p-6" style={cardStyle}>
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-semibold text-sm flex items-center gap-2" style={{ color: '#0F172A' }}><Stethoscope size={16} style={{ color: '#0369A1' }} /> Información médica</h3>
-            {!medicoEditing && <button onClick={() => setMedicoEditing(true)} className="text-xs font-medium cursor-pointer" style={{ color: '#0369A1' }}>Editar</button>}
+            {canEdit && !medicoEditing && <button onClick={() => setMedicoEditing(true)} className="text-xs font-medium cursor-pointer" style={{ color: '#0369A1' }}>Editar</button>}
           </div>
           {medicoEditing ? (
             <div className="space-y-3">
@@ -1057,7 +1057,7 @@ export default function CrmResidenteFicha(props: Props) {
 
       {/* === Tab: Pautas profesionales === */}
       {detailTab === 'pautas' && (
-        <CrmPautasModule usuarioId={usuario.id} autorNombre={props.autorNombre ?? ''} isAdmin={canEdit} />
+        <CrmPautasModule usuarioId={usuario.id} autorNombre={props.autorNombre ?? ''} isAdmin={isAdmin} canEdit={canEdit} />
       )}
 
       {/* === Tab: PAI / PIE === */}

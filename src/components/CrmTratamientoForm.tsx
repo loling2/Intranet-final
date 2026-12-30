@@ -36,7 +36,7 @@ interface Props {
   soloRescate?: boolean;
 }
 
-const MAX_MEDICACIONES = 20;
+const MAX_MEDICACIONES = 100;
 
 const inputStyle = { backgroundColor: '#FFFFFF', border: '1px solid #CBD5E1', color: '#0F172A' };
 const labelStyle = { color: '#334155' };

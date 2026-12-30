@@ -39,7 +39,7 @@ interface Residente {
 
 const PROFESIONALES: Record<string, string> = {
   psicologia: 'Psicología', trabajo_social: 'Trabajo Social', enfermeria: 'Enfermería',
-  terapia_ocupacional: 'Terapia Ocupacional', logopedia: 'Logopedia', medicina: 'Medicina',
+  terapia_ocupacional: 'Terapia Ocupacional', fisioterapia: 'Fisioterapia', logopedia: 'Logopedia', medicina: 'Medicina',
   psiquiatria: 'Psiquiatría', educacion_social: 'Educación Social', integracion_social: 'Integración Social',
   coordinacion: 'Coordinación', otra: 'Otra',
 };

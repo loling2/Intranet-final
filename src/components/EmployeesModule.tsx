@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Pagination, paginate, totalPages as calcTotalPages } from './Pagination';
-import { Users, Plus, Search, X, Save, ChevronDown, ChevronUp, Pencil, Trash2, AlertCircle, CheckCircle2, XCircle, Building2, Tag, RefreshCw, UserPlus, Ligature as FileSignature, Clock, Bell, Upload, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
+import { Users, Plus, Search, X, Save, ChevronDown, ChevronUp, Pencil, Trash2, AlertCircle, CheckCircle2, XCircle, Building2, Tag, RefreshCw, UserPlus, Ligature as FileSignature, Clock, Bell, Upload, Download, FileSpreadsheet, Loader2, History } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import type { LucideIcon } from 'lucide-react';
-import { supabase, type Empleado, type EstadoContrato, type HistorialContrato, type Sociedad, type Centro, type Asignacion, type Tag as TagType, type UserProfile, type BajaVitaly } from '../supabaseClient';
+import { supabase, type Empleado, type EstadoContrato, type HistorialContrato, type Sociedad, type Centro, type Asignacion, type Tag as TagType, type UserProfile, type BajaVitaly, type ReconocimientoHistorico } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
 import { uploadToWasabi, moveRrhhFolderToBajas, moveRrhhFolderToActivo } from '../lib/wasabi';
 import { writeAuditLog } from '../lib/auditLog';
@@ -1437,6 +1437,12 @@ export default function EmployeesModule({ currentUserRole }: Props) {
   const [editingJustificacion, setEditingJustificacion] = useState('');
   const [savingHistorial, setSavingHistorial] = useState(false);
 
+  // Historico anual del reconocimiento medico
+  const [showHist, setShowHist] = useState(false);
+  const [histRows, setHistRows] = useState<ReconocimientoHistorico[]>([]);
+  const [histLoading, setHistLoading] = useState(false);
+  const [histSearch, setHistSearch] = useState('');
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -1512,6 +1518,25 @@ export default function EmployeesModule({ currentUserRole }: Props) {
     setSuccess(msg);
     setTimeout(() => setSuccess(null), 3000);
   };
+
+  const loadHistorico = useCallback(async () => {
+    setHistLoading(true);
+    try {
+      const { data, error: err } = await supabase
+        .from('reconocimiento_medico_archivo_anual')
+        .select('*')
+        .order('anio', { ascending: false })
+        .order('nombre', { ascending: true });
+      if (err) throw err;
+      setHistRows(data ?? []);
+    } catch (e: unknown) {
+      console.error('Error al cargar historico de reconocimientos:', e);
+      setError('No se pudo cargar el historico de reconocimientos medicos.');
+      setHistRows([]);
+    } finally {
+      setHistLoading(false);
+    }
+  }, []);
 
   const openNew = () => {
     setEditingId(null);
@@ -1964,6 +1989,12 @@ export default function EmployeesModule({ currentUserRole }: Props) {
 
   const getSociedad = (id: string) => sociedades.find((s) => s.id === id);
 
+  const histFiltered = histRows.filter((r) => {
+    const q = histSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${r.nombre ?? ''} ${r.apellidos ?? ''}`.toLowerCase().includes(q);
+  });
+
   return (
     <div className="space-y-6">
       {/* Toast messages */}
@@ -2000,6 +2031,92 @@ export default function EmployeesModule({ currentUserRole }: Props) {
           onClose={() => setShowImport(false)}
           onImported={loadData}
         />
+      )}
+
+      {/* Historico anual del reconocimiento medico */}
+      {showHist && (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+          <div className="bg-white rounded-2xl w-full max-w-3xl mx-4 shadow-2xl overflow-hidden flex flex-col" style={{ maxHeight: '85vh' }}>
+            <div className="px-5 py-4 flex items-center justify-between" style={{ background: 'linear-gradient(135deg, #0C4A6E, #0369A1)' }}>
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ backgroundColor: 'rgba(255,255,255,0.15)' }}>
+                  <History size={14} className="text-white" />
+                </div>
+                <div>
+                  <h2 className="text-white font-semibold text-sm">Historico de reconocimientos medicos</h2>
+                  <p className="text-white/70 text-xs">Estado de cada empleado al cerrar cada año</p>
+                </div>
+              </div>
+              <button onClick={() => setShowHist(false)} className="w-6 h-6 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#fff' }}>
+                <X size={13} />
+              </button>
+            </div>
+            <div className="px-5 py-3" style={{ borderBottom: '1px solid #E2E8F0' }}>
+              <div className="relative">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: '#94A3B8' }} />
+                <input
+                  type="text"
+                  placeholder="Buscar empleado por nombre o apellidos..."
+                  value={histSearch}
+                  onChange={(e) => setHistSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 rounded-lg text-xs outline-none"
+                  style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', color: '#1E293B' }}
+                />
+              </div>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              {histLoading ? (
+                <div className="flex items-center justify-center gap-2 py-10 text-xs" style={{ color: '#64748B' }}>
+                  <RefreshCw size={14} className="animate-spin" /> Cargando historico...
+                </div>
+              ) : histFiltered.length === 0 ? (
+                <p className="text-xs text-center py-10 px-6" style={{ color: '#94A3B8' }}>
+                  {histRows.length === 0
+                    ? 'Todavia no hay historico guardado. Se genera automaticamente cada 1 de enero, cuando los reconocimientos pasan a pendiente.'
+                    : 'No hay empleados que coincidan con la busqueda.'}
+                </p>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr style={{ backgroundColor: '#F8FAFC', color: '#64748B' }}>
+                      <th className="text-left px-4 py-2.5 font-semibold">Año</th>
+                      <th className="text-left px-4 py-2.5 font-semibold">Empleado</th>
+                      <th className="text-left px-4 py-2.5 font-semibold">Reconocimiento</th>
+                      <th className="text-left px-4 py-2.5 font-semibold">Realizado</th>
+                      <th className="text-left px-4 py-2.5 font-semibold">Fecha</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {histFiltered.map((r) => {
+                      const estado = r.reconocimiento_medico ?? 'pendiente';
+                      const color = estado === 'acepta' ? '#15803D' : estado === 'renuncia' ? '#B91C1C' : '#B45309';
+                      const bg = estado === 'acepta' ? '#DCFCE7' : estado === 'renuncia' ? '#FEE2E2' : '#FEF3C7';
+                      return (
+                        <tr key={`${r.anio}-${r.empleado_id}`} style={{ borderTop: '1px solid #E2E8F0' }}>
+                          <td className="px-4 py-2.5 font-semibold" style={{ color: '#0369A1' }}>{r.anio}</td>
+                          <td className="px-4 py-2.5" style={{ color: '#1E293B' }}>{[r.nombre, r.apellidos].filter(Boolean).join(' ') || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            <span className="px-2 py-0.5 rounded-full font-semibold" style={{ backgroundColor: bg, color }}>
+                              {estado === 'acepta' ? 'Acepta' : estado === 'renuncia' ? 'Renuncia' : 'Pendiente'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5" style={{ color: r.reconocimiento_medico_realizado ? '#15803D' : '#94A3B8', fontWeight: r.reconocimiento_medico_realizado ? 600 : 400 }}>
+                            {r.reconocimiento_medico_realizado ? 'Si' : 'No'}
+                          </td>
+                          <td className="px-4 py-2.5" style={{ color: '#64748B' }}>
+                            {r.reconocimiento_medico_fecha
+                              ? new Date(`${r.reconocimiento_medico_fecha}T00:00:00`).toLocaleDateString('es-ES')
+                              : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Quick upload to public folder */}
@@ -2193,6 +2310,14 @@ export default function EmployeesModule({ currentUserRole }: Props) {
             >
               <FileSpreadsheet size={14} />
               Importar usuarios
+            </button>
+            <button
+              onClick={() => { setHistSearch(''); setShowHist(true); loadHistorico(); }}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer transition-all duration-200 hover:opacity-90"
+              style={{ backgroundColor: '#EFF6FF', color: '#0369A1', border: '1px solid #BFDBFE' }}
+            >
+              <History size={14} />
+              Historico reconocimientos
             </button>
             <button
               onClick={openNew}

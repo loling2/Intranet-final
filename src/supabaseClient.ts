@@ -164,6 +164,18 @@ export interface HistorialContrato {
   created_at: string;
 }
 
+export interface ReconocimientoHistorico {
+  anio: number;
+  empleado_id: string;
+  nombre: string | null;
+  apellidos: string | null;
+  reconocimiento_medico: string | null;
+  reconocimiento_medico_estado: string | null;
+  reconocimiento_medico_realizado: boolean | null;
+  reconocimiento_medico_fecha: string | null;
+  archivado_at: string;
+}
+
 export interface Sociedad {
   id: string;
   nombre: string;

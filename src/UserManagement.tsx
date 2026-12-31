@@ -1612,9 +1612,17 @@ export default function UserManagement({ currentUserRole, onImpersonate }: Props
           <option value="rrhh">RRHH</option>
           <option value="prevencion">Prevencion</option>
           <option value="supervisor">Supervisor</option>
+          <option value="coordinador">Coordinador</option>
           <option value="administracion">Administracion</option>
           <option value="formacion">Formacion</option>
+          <option value="calidad">Protocolos</option>
+          <option value="crm">CRM</option>
+          <option value="crm_residencias">CRM-Residencias</option>
+          <option value="mantenimiento">Mantenimiento</option>
           <option value="employee">Empleado</option>
+          <option value="rrhh_gerontalia">RRHH Gerontalia</option>
+          <option value="administrador_gerontalia">Admin Gerontalia</option>
+          <option value="supervisor_gerontalia">Supervisor Gerontalia</option>
           <option value="prevencion_gerontalia">Prevencion Gerontalia</option>
         </select>
         <select value={filterSociety} onChange={(e) => setFilterSociety(e.target.value)}

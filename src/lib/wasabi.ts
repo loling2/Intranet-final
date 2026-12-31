@@ -97,7 +97,7 @@ export async function listWasabiFolder(folder: 'publico' | 'privado' | 'prevenci
     .map(obj => ({
       key: obj.key,
       folder,
-      nombre: obj.key.replace(`${folder}/`, '').replace(/^\d+-/, ''),
+      nombre: obj.key.replace(`${folder}/`, '').replace(/^\d{13}-/, ''),
       size: obj.size,
       lastModified: obj.lastModified,
     }));
@@ -158,7 +158,7 @@ export async function listRrhhEmployeeFiles(folderKey: string): Promise<RrhhFile
   const { objects } = await listViaEdgeFunction(folderKey);
   return objects
     .filter(obj => obj.key && obj.key !== folderKey && !obj.key.endsWith('/') && !obj.key.endsWith('.keep'))
-    .map(obj => ({ key: obj.key, name: obj.key.replace(folderKey, ''), size: obj.size, lastModified: obj.lastModified }));
+    .map(obj => ({ key: obj.key, name: obj.key.replace(folderKey, '').replace(/^\d{13}-/, ''), size: obj.size, lastModified: obj.lastModified }));
 }
 
 export async function ensureRrhhFolder(folderKey: string): Promise<void> {
@@ -233,7 +233,7 @@ export async function listBajasEmployeeFiles(sociedadSlug: string, dni: string, 
   const { objects } = await listViaEdgeFunction(folderKey);
   return objects
     .filter(obj => obj.key && !obj.key.endsWith('/') && !obj.key.endsWith('.keep'))
-    .map(obj => ({ key: obj.key, name: obj.key.replace(folderKey, ''), size: obj.size, lastModified: obj.lastModified }));
+    .map(obj => ({ key: obj.key, name: obj.key.replace(folderKey, '').replace(/^\d{13}-/, ''), size: obj.size, lastModified: obj.lastModified }));
 }
 
 export async function uploadPnrJustificante(file: File, dni: string, nombre: string, anio: string): Promise<string> {
@@ -243,8 +243,7 @@ export async function uploadPnrJustificante(file: File, dni: string, nombre: str
   for (const fk of [employeeFolder, pnrFolder, yearFolder]) {
     await uploadViaEdgeFunction(new Uint8Array(0), `${fk}.keep`, 'application/octet-stream');
   }
-  const ts = Date.now();
-  const key = `${yearFolder}${ts}-${file.name}`;
+  const key = `${yearFolder}${file.name}`;
   const buffer = await file.arrayBuffer();
   return uploadViaEdgeFunction(new Uint8Array(buffer), key, file.type || 'application/octet-stream');
 }
@@ -340,7 +339,7 @@ export async function ensureMoodleCursoFolder(cursoNombre: string): Promise<stri
 }
 
 export async function uploadMoodleFile(file: File, cursoPrefix: string): Promise<string> {
-  const key = `${cursoPrefix}${Date.now()}-${file.name}`;
+  const key = `${cursoPrefix}${file.name}`;
   const buffer = await file.arrayBuffer();
   return uploadViaEdgeFunction(new Uint8Array(buffer), key, file.type || 'application/octet-stream');
 }
@@ -349,14 +348,14 @@ export async function listMoodleCursoFiles(cursoPrefix: string): Promise<RrhhFil
   const { objects } = await listViaEdgeFunction(cursoPrefix);
   return objects
     .filter(obj => obj.key && obj.key !== cursoPrefix && !obj.key.endsWith('.keep'))
-    .map(obj => ({ key: obj.key, name: obj.key.replace(cursoPrefix, ''), size: obj.size, lastModified: obj.lastModified }));
+    .map(obj => ({ key: obj.key, name: obj.key.replace(cursoPrefix, '').replace(/^\d{13}-/, ''), size: obj.size, lastModified: obj.lastModified }));
 }
 
 export async function listCrmFolderFiles(prefix: string): Promise<RrhhFile[]> {
   const { objects } = await listViaEdgeFunction(prefix);
   return objects
     .filter(obj => obj.key && obj.key !== prefix && !obj.key.endsWith('.keep'))
-    .map(obj => ({ key: obj.key, name: obj.key.replace(prefix, '').replace(/^\d+-/, ''), size: obj.size, lastModified: obj.lastModified }));
+    .map(obj => ({ key: obj.key, name: obj.key.replace(prefix, '').replace(/^\d{13}-/, ''), size: obj.size, lastModified: obj.lastModified }));
 }
 
 export async function uploadCrmFile(file: File, key: string): Promise<string> {
@@ -372,6 +371,6 @@ export async function listPrefixOneLevelDeep(prefix: string): Promise<{ folders:
     .map(p => ({ prefix: p, name: p.replace(prefix, '').replace(/\/$/, '') }));
   const files = objects
     .filter(o => o.key && o.key !== prefix && !o.key.endsWith('.keep'))
-    .map(o => ({ key: o.key, name: o.key.replace(prefix, ''), size: o.size, lastModified: o.lastModified }));
+    .map(o => ({ key: o.key, name: o.key.replace(prefix, '').replace(/^\d{13}-/, ''), size: o.size, lastModified: o.lastModified }));
   return { folders, files };
 }

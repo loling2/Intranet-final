@@ -214,7 +214,7 @@ export default function CrmDocumentosModule({ usuarioServicioId, usuarioNombre, 
       for (const file of uploadQueue) {
         try {
           const safeName = file.name.replace(/[\\\\/\\u0000-\\u001f]/g, '_');
-          const key = `${prefix}${Date.now()}-${safeName}`;
+          const key = `${prefix}${safeName}`;
           await uploadCrmFile(file, key);
         } catch { failed.push(file); }
       }

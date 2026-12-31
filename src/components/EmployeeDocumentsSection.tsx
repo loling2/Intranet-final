@@ -130,7 +130,7 @@ export default function EmployeeDocumentsSection({ employeeId, employeeNombre, s
 
     for (const file of files) {
       try {
-        const path = `empleados/${employeeId}/${activeFolder}/${Date.now()}-${file.name}`;
+        const path = `empleados/${employeeId}/${activeFolder}/${file.name}`;
         await uploadToWasabi(file, path);
 
         const { error } = await supabase.from('employee_documents').insert({

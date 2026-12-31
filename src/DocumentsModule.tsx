@@ -183,8 +183,7 @@ function UploadModal({
     setError('');
     try {
       for (const file of files) {
-        const sanitized = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const wasabiKey = `${folder}/${Date.now()}-${sanitized}`;
+        const wasabiKey = `${folder}/${file.name}`;
 
         await uploadToWasabi(file, wasabiKey);
 

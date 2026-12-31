@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Building2, CheckCircle2, ChevronDown, Clock, ImagePlus, KeyRound,
-  MessageSquare, RefreshCw, Send, UserRound, Wrench, X,
+  AlertTriangle, Building2, Camera, CheckCircle2, Clock, ImagePlus, KeyRound,
+  RefreshCw, Send, UserRound, Wrench, X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
@@ -122,6 +122,9 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const [noteSaving, setNoteSaving] = useState(false);
   const [newPhotos, setNewPhotos] = useState<{ file: File; preview: string }[]>([]);
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoDragActive, setPhotoDragActive] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const { profile } = useAuth();
   const profileRoles = useMemo(() => {
@@ -290,33 +293,12 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     setNoteSaving(false);
   };
 
-  const addDetailPhotos = (files: File[]) => {
-    setNewPhotos((previous) => {
-      const next = [...previous];
-      for (const file of files) {
-        if (next.length >= 5) break;
-        if (!file.type.startsWith('image/')) continue;
-        if (file.size > 10 * 1024 * 1024) continue;
-        next.push({ file, preview: URL.createObjectURL(file) });
-      }
-      return next;
-    });
-  };
-
-  const removeDetailPhoto = (index: number) => {
-    setNewPhotos((previous) => {
-      const photo = previous[index];
-      if (photo) URL.revokeObjectURL(photo.preview);
-      return previous.filter((_, photoIndex) => photoIndex !== index);
-    });
-  };
-
-  const uploadDetailPhotos = async () => {
-    if (!detailId || newPhotos.length === 0) return;
+  const uploadDetailPhotos = async (photoBatch: { file: File; preview: string }[]) => {
+    if (!detailId || photoBatch.length === 0) return;
     setPhotoUploading(true);
     setError('');
     try {
-      for (const photo of newPhotos) {
+      for (const photo of photoBatch) {
         const safeName = photo.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
         const path = `mantenimiento/${detailId}/${crypto.randomUUID()}-${safeName}`;
         const { error: uploadError } = await supabase.storage.from('incidencias-fotos').upload(path, photo.file, {
@@ -331,7 +313,8 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
         });
         if (photoError) throw photoError;
       }
-      setNewPhotos([]);
+      setNewPhotos((previous) => previous.filter((photo) => !photoBatch.includes(photo)));
+      photoBatch.forEach((photo) => URL.revokeObjectURL(photo.preview));
       await loadMaintenance();
     } catch (uploadCause) {
       console.error('maintenance photo upload failed', uploadCause);
@@ -339,6 +322,25 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     } finally {
       setPhotoUploading(false);
     }
+  };
+
+  const addDetailPhotos = (files: File[]) => {
+    const remaining = Math.max(0, 5 - newPhotos.length);
+    const prepared = files
+      .filter((file) => file.type.startsWith('image/') && file.size <= 10 * 1024 * 1024)
+      .slice(0, remaining)
+      .map((file) => ({ file, preview: URL.createObjectURL(file) }));
+    if (prepared.length === 0) return;
+    setNewPhotos((previous) => [...previous, ...prepared]);
+    void uploadDetailPhotos(prepared);
+  };
+
+  const removeDetailPhoto = (index: number) => {
+    setNewPhotos((previous) => {
+      const photo = previous[index];
+      if (photo) URL.revokeObjectURL(photo.preview);
+      return previous.filter((_, photoIndex) => photoIndex !== index);
+    });
   };
 
   const asignarIncidencia = async (incident: MaintenanceIncident, tecnicoId: string) => {
@@ -393,12 +395,6 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
 
   const detailIncident = incidencias.find((incident) => incident.id === detailId) ?? null;
   const detailPhotos = photos.filter((photo) => photo.incidencia_id === detailId);
-
-  const maintenanceCounts = {
-    pendiente: incidencias.filter((incident) => incident.estado === 'pendiente').length,
-    en_proceso: incidencias.filter((incident) => incident.estado === 'en_proceso').length,
-    resuelta: incidencias.filter((incident) => incident.estado === 'resuelta').length,
-  };
 
   const renderMaintenanceCard = (incident: MaintenanceIncident) => {
     const status = MAINTENANCE_STATUS[incident.estado];
@@ -540,17 +536,34 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
           </div>
 
           <div className="mt-5">
-            <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Añadir fotos</h4>
-            <div className="flex gap-2 mt-2 flex-wrap items-center">
-              {newPhotos.map((photo, index) => <div key={photo.preview} className="relative w-16 h-16 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={photo.preview} alt="preview" className="w-full h-full object-cover" /><button onClick={() => removeDetailPhoto(index)} className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'rgba(15,23,42,0.6)', color: '#FFFFFF' }}><X size={11} /></button></div>)}
-              {newPhotos.length < 5 && (
-                <label className="w-16 h-16 rounded-lg flex flex-col items-center justify-center cursor-pointer gap-1" style={{ border: '1px dashed #CBD5E1', color: '#64748B' }}>
-                  <ImagePlus size={16} />
-                  <span className="text-[10px]">Añadir</span>
-                  <input type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addDetailPhotos(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-                </label>
-              )}
-              {newPhotos.length > 0 && <button onClick={() => void uploadDetailPhotos()} disabled={photoUploading} className="px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}>{photoUploading ? 'Subiendo...' : 'Subir fotos'}</button>}
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Añadir fotos</h4>
+              <span className="text-[10px]" style={{ color: '#94A3B8' }}>Se guardan automáticamente</span>
+            </div>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => photoInputRef.current?.click()}
+              onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') photoInputRef.current?.click(); }}
+              onDragEnter={(event) => { event.preventDefault(); setPhotoDragActive(true); }}
+              onDragOver={(event) => { event.preventDefault(); setPhotoDragActive(true); }}
+              onDragLeave={(event) => { event.preventDefault(); setPhotoDragActive(false); }}
+              onDrop={(event) => { event.preventDefault(); setPhotoDragActive(false); addDetailPhotos(Array.from(event.dataTransfer.files)); }}
+              className="mt-2 rounded-xl p-3 transition-colors cursor-pointer"
+              style={{ backgroundColor: photoDragActive ? '#FFF7ED' : '#F8FAFC', border: `1px dashed ${photoDragActive ? '#C2410C' : '#CBD5E1'}` }}
+            >
+              <div className="flex gap-2 flex-wrap items-center">
+                {newPhotos.map((photo, index) => <div key={photo.preview} className="relative w-16 h-16 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={photo.preview} alt="Vista previa de la foto" className="w-full h-full object-cover" /><button onClick={(event) => { event.stopPropagation(); removeDetailPhoto(index); }} className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'rgba(15,23,42,0.6)', color: '#FFFFFF' }}><X size={11} /></button></div>)}
+                {newPhotos.length < 5 && <div className="min-w-[150px] flex-1 flex items-center justify-center gap-2 py-4 px-3" style={{ color: '#64748B' }}><ImagePlus size={18} /><span className="text-xs">Haz clic o arrastra imágenes aquí</span></div>}
+              </div>
+              {photoUploading && <p className="text-[10px] mt-2" style={{ color: '#C2410C' }}>Guardando fotos...</p>}
+              <input ref={photoInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addDetailPhotos(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+            </div>
+            <div className="flex gap-2 mt-2">
+              <button onClick={() => photoInputRef.current?.click()} disabled={photoUploading || newPhotos.length >= 5} className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#FFF7ED', color: '#9A3412', border: '1px solid #FED7AA' }}><ImagePlus size={14} /> Elegir imágenes</button>
+              <button onClick={() => cameraInputRef.current?.click()} disabled={photoUploading || newPhotos.length >= 5} className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}><Camera size={14} /> Tomar foto</button>
+              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => { addDetailPhotos(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+              {newPhotos.length > 0 && !photoUploading && <button onClick={() => void uploadDetailPhotos(newPhotos)} className="px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}>Reintentar</button>}
             </div>
           </div>
 

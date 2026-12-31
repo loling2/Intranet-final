@@ -8,6 +8,23 @@ import { useAuth } from '../context/AuthContext';
 
 interface Centro { id: string; nombre: string }
 
+interface MaintenancePartActivity {
+  fecha?: string;
+  ubicacion?: string;
+  horas?: string;
+  importeMaterial?: string;
+  lugarCompra?: string;
+  tipoActividad?: string;
+  descripcion?: string;
+  observaciones?: string;
+}
+
+interface MaintenancePartData {
+  trabajador?: string;
+  observacionesGenerales?: string;
+  actividades?: MaintenancePartActivity[];
+}
+
 interface MaintenanceIncident {
   id: string;
   numero: string;
@@ -22,6 +39,7 @@ interface MaintenanceIncident {
   resolucion: string | null;
   resuelto_por_nombre: string | null;
   resuelto_con_pin_nombre: string | null;
+  parte_datos: MaintenancePartData | null;
   created_at: string;
 }
 
@@ -143,7 +161,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     setError('');
     const { data, error: incidentError } = await supabase
       .from('mantenimiento_incidencias')
-      .select('id, numero, centro_id, descripcion, estado, creado_por_nombre, asignado_a_id, asignado_a_nombre, asignado_por_nombre, fecha_resolucion, resolucion, resuelto_por_nombre, resuelto_con_pin_nombre, created_at')
+      .select('id, numero, centro_id, descripcion, estado, creado_por_nombre, asignado_a_id, asignado_a_nombre, asignado_por_nombre, fecha_resolucion, resolucion, resuelto_por_nombre, resuelto_con_pin_nombre, parte_datos, created_at')
       .order('created_at', { ascending: false });
     if (incidentError) {
       console.error('load maintenance incidents failed', incidentError);
@@ -366,11 +384,12 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     if (!resolutionText.trim()) { setPinError('Explica qué ha pasado y cómo se ha resuelto.'); return; }
     setPinError('');
     const target = pinIncident;
+    const pin = resolutionPin.trim();
+    const text = resolutionText.trim();
     setPinIncident(null);
     setResolutionPin('');
-    const text = resolutionText.trim();
     setResolutionText('');
-    await changeMaintenanceStatus(target, 'resuelta', text.length ? text : undefined, text);
+    await changeMaintenanceStatus(target, 'resuelta', pin, text);
   };
 
   const filteredMaintenance = incidencias.filter((incident) => {
@@ -395,6 +414,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
 
   const detailIncident = incidencias.find((incident) => incident.id === detailId) ?? null;
   const detailPhotos = photos.filter((photo) => photo.incidencia_id === detailId);
+  const detailPart = detailIncident?.parte_datos;
 
   const renderMaintenanceCard = (incident: MaintenanceIncident) => {
     const status = MAINTENANCE_STATUS[incident.estado];
@@ -473,6 +493,13 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
             <button onClick={closeDetail} className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}><X size={15} /></button>
           </div>
 
+          {detailPart?.trabajador && <div className="mt-4 rounded-xl p-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Datos del parte</h4>
+            <p className="text-xs mt-2" style={{ color: '#334155' }}><span className="font-semibold">Trabajador:</span> {detailPart.trabajador}</p>
+            {detailPart.actividades?.map((activity, index) => <div key={index} className="mt-2 pt-2" style={{ borderTop: '1px solid #E2E8F0' }}><p className="text-xs font-semibold" style={{ color: '#475569' }}>{activity.fecha ? new Date(`${activity.fecha}T00:00:00`).toLocaleDateString('es-ES') : `Actividad ${index + 1}`}{activity.tipoActividad ? ` · ${activity.tipoActividad}` : ''}{activity.ubicacion ? ` · ${activity.ubicacion}` : ''}</p><p className="text-xs mt-1 whitespace-pre-wrap" style={{ color: '#475569' }}>{activity.descripcion}</p><p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{activity.horas ? `${activity.horas} h` : ''}{activity.importeMaterial ? ` · Material: ${activity.importeMaterial}` : ''}{activity.lugarCompra ? ` · Compra: ${activity.lugarCompra}` : ''}</p></div>)}
+            {detailPart.observacionesGenerales && <p className="text-xs mt-2 whitespace-pre-wrap" style={{ color: '#475569' }}><span className="font-semibold">Observaciones:</span> {detailPart.observacionesGenerales}</p>}
+          </div>}
+
           {detailPhotos.length > 0 && <div className="flex gap-2 mt-4 flex-wrap">{detailPhotos.map((photo) => <a key={photo.id} href={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} target="_blank" rel="noreferrer" title={photo.nombre_archivo} className="w-16 h-16 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} alt={photo.nombre_archivo} className="w-full h-full object-cover" /></a>)}</div>}
 
           {isDerivador && detailIncident.estado !== 'resuelta' && (
@@ -531,7 +558,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
             )}
             <div className="flex gap-2 mt-3">
               <textarea value={noteText} onChange={(event) => setNoteText(event.target.value)} rows={2} placeholder="Añadir una anotación para el seguimiento..." className="flex-1 px-3 py-2 rounded-lg text-xs outline-none resize-none" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', color: '#1E293B' }} />
-              <button onClick={() => void addNote()} disabled={noteSaving || !noteText.trim()} className="self-end w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><Send size={14} /></button>
+              <button onClick={() => void addNote()} disabled={noteSaving || !noteText.trim()} className="self-end flex items-center justify-center gap-2 px-4 h-9 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><Send size={14} /> {noteSaving ? 'Guardando...' : 'Guardar'}</button>
             </div>
           </div>
 

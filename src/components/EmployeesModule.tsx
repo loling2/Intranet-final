@@ -1677,6 +1677,9 @@ export default function EmployeesModule({ currentUserRole }: Props) {
         const nowInactivo = payload.activo === false;
         const { error: err } = await supabase.from('empleados').update(payload).eq('id', editingId);
         if (err) {
+          if (err.message?.includes('empleados_email_normalizado_key')) {
+            throw new Error(`Ya existe otro empleado con el correo "${payload.email}". Revisa si su ficha ya esta dada de alta.`);
+          }
           if (err.code === '23505' || err.message?.includes('dni_unique') || err.message?.includes('duplicate')) {
             throw new Error(`Ya existe otro empleado con el DNI "${payload.dni}". No se puede usar porque ya existe.`);
           }
@@ -1724,6 +1727,9 @@ export default function EmployeesModule({ currentUserRole }: Props) {
       } else {
         const { data: inserted, error: err } = await supabase.from('empleados').insert(payload).select('id').maybeSingle();
         if (err) {
+          if (err.message?.includes('empleados_email_normalizado_key')) {
+            throw new Error(`Ya existe un empleado con el correo "${payload.email}". Revisa si su ficha ya esta dada de alta.`);
+          }
           if (err.code === '23505' || err.message?.includes('dni_unique') || err.message?.includes('duplicate')) {
             throw new Error(`Ya existe un empleado con el DNI "${payload.dni}". No se puede usar porque ya existe.`);
           }

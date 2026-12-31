@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Building2, CheckCircle2, ChevronDown, Clock, KeyRound,
-  MessageSquare, RefreshCw, Send, UserRound, Wrench,
+  AlertTriangle, Building2, CheckCircle2, ChevronDown, Clock, ImagePlus, KeyRound,
+  MessageSquare, RefreshCw, Send, UserRound, Wrench, X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
@@ -19,6 +19,7 @@ interface MaintenanceIncident {
   asignado_a_nombre: string | null;
   asignado_por_nombre: string | null;
   fecha_resolucion: string | null;
+  resolucion: string | null;
   resuelto_por_nombre: string | null;
   resuelto_con_pin_nombre: string | null;
   created_at: string;
@@ -45,6 +46,18 @@ interface MaintenanceNote {
   created_at: string;
 }
 
+interface MaintenanceHistoryEntry {
+  id: string;
+  incidencia_id: string;
+  tipo: string;
+  estado_anterior: string | null;
+  estado_nuevo: string | null;
+  descripcion: string | null;
+  actor_nombre: string;
+  pin_nombre: string | null;
+  created_at: string;
+}
+
 interface LegacyIncident {
   id: string;
   titulo: string;
@@ -60,15 +73,23 @@ interface LegacyIncident {
 }
 
 const MAINTENANCE_STATUS: Record<MaintenanceIncident['estado'], { label: string; bg: string; text: string; dot: string }> = {
-  pendiente: { label: 'Pendiente', bg: '#FEF3C7', text: '#92400E', dot: '#F59E0B' },
+  pendiente: { label: 'Pendientes', bg: '#FEF3C7', text: '#92400E', dot: '#F59E0B' },
   en_proceso: { label: 'En proceso', bg: '#DBEAFE', text: '#1D4ED8', dot: '#2563EB' },
-  resuelta: { label: 'Resuelta', bg: '#DCFCE7', text: '#166534', dot: '#22C55E' },
+  resuelta: { label: 'Finalizada', bg: '#DCFCE7', text: '#166534', dot: '#22C55E' },
 };
 
 const LEGACY_STATUS: Record<string, { label: string; bg: string; text: string }> = {
   pendiente: { label: 'Pendiente', bg: '#FEF3C7', text: '#92400E' },
   urgente: { label: 'Urgente', bg: '#FEE2E2', text: '#991B1B' },
   resuelta: { label: 'Resuelta', bg: '#DCFCE7', text: '#166534' },
+};
+
+const HISTORY_TYPE_LABEL: Record<string, { label: string; color: string }> = {
+  creacion: { label: 'Creada', color: '#0369A1' },
+  estado: { label: 'Estado', color: '#1D4ED8' },
+  asignacion: { label: 'Derivación', color: '#C2410C' },
+  anotacion: { label: 'Anotación', color: '#64748B' },
+  foto: { label: 'Foto', color: '#7C2D12' },
 };
 
 interface MantenimientoIncidenciasProps {
@@ -89,23 +110,29 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const [error, setError] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [pinIncident, setPinIncident] = useState<MaintenanceIncident | null>(null);
+  const [resolutionText, setResolutionText] = useState('');
   const [resolutionPin, setResolutionPin] = useState('');
   const [pinError, setPinError] = useState('');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [notes, setNotes] = useState<MaintenanceNote[]>([]);
-  const [noteText, setNoteText] = useState('');
-  const [notesLoading, setNotesLoading] = useState(false);
-  const [noteSaving, setNoteSaving] = useState(false);
   const [tecnicos, setTecnicos] = useState<TecnicoOption[]>([]);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailNotes, setDetailNotes] = useState<MaintenanceNote[]>([]);
+  const [detailHistory, setDetailHistory] = useState<MaintenanceHistoryEntry[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [noteText, setNoteText] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [newPhotos, setNewPhotos] = useState<{ file: File; preview: string }[]>([]);
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   const { profile } = useAuth();
-  const gestorRoles = ['admin', 'rrhh', 'supervisor', 'coordinador'];
   const profileRoles = useMemo(() => {
     const roles = [...(profile?.roles ?? [])];
     if (profile?.role) roles.push(profile.role);
     return roles.filter(Boolean);
   }, [profile]);
-  const isGestor = profileRoles.some((role) => gestorRoles.includes(role));
+  // Solo admin/rrhh o el perfil doble mantenimiento+supervisor pueden derivar.
+  const isDerivador = profileRoles.some((role) => ['admin', 'rrhh'].includes(role))
+    || (profileRoles.includes('mantenimiento') && profileRoles.includes('supervisor'));
+  const isGestor = profileRoles.some((role) => ['admin', 'rrhh', 'supervisor', 'coordinador'].includes(role));
   const isTecnico = profileRoles.includes('mantenimiento') && !isGestor;
 
   const loadMaintenance = useCallback(async () => {
@@ -113,7 +140,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     setError('');
     const { data, error: incidentError } = await supabase
       .from('mantenimiento_incidencias')
-      .select('id, numero, centro_id, descripcion, estado, creado_por_nombre, asignado_a_id, asignado_a_nombre, asignado_por_nombre, fecha_resolucion, resuelto_por_nombre, resuelto_con_pin_nombre, created_at')
+      .select('id, numero, centro_id, descripcion, estado, creado_por_nombre, asignado_a_id, asignado_a_nombre, asignado_por_nombre, fecha_resolucion, resolucion, resuelto_por_nombre, resuelto_con_pin_nombre, created_at')
       .order('created_at', { ascending: false });
     if (incidentError) {
       console.error('load maintenance incidents failed', incidentError);
@@ -138,7 +165,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   }, []);
 
   const loadTecnicos = useCallback(async () => {
-    if (!isGestor) {
+    if (!isDerivador) {
       setTecnicos([]);
       return;
     }
@@ -149,7 +176,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
       return;
     }
     setTecnicos((data ?? []) as TecnicoOption[]);
-  }, [isGestor]);
+  }, [isDerivador]);
 
   useEffect(() => { void loadTecnicos(); }, [loadTecnicos]);
 
@@ -200,7 +227,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
 
   const centerName = (centerId: string | null) => centros.find((center) => center.id === centerId)?.nombre ?? 'Sin centro';
 
-  const changeMaintenanceStatus = async (incident: MaintenanceIncident, estado: MaintenanceIncident['estado'], pin?: string) => {
+  const changeMaintenanceStatus = async (incident: MaintenanceIncident, estado: MaintenanceIncident['estado'], pin?: string, resolucion?: string) => {
     if (estado === incident.estado) return;
     setSavingId(incident.id);
     setError('');
@@ -208,6 +235,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
       p_incidencia_id: incident.id,
       p_estado: estado,
       p_pin: pin ?? null,
+      p_resolucion: resolucion ?? null,
     });
     if (statusError) {
       console.error('update maintenance incident failed', statusError);
@@ -218,54 +246,35 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     setSavingId(null);
   };
 
-  const requestStatus = (incident: MaintenanceIncident, estado: MaintenanceIncident['estado']) => {
-    if (estado === 'resuelta') {
-      setPinIncident(incident);
-      setResolutionPin('');
-      setPinError('');
-      return;
-    }
-    void changeMaintenanceStatus(incident, estado);
-  };
-
-  const resolveWithPin = async () => {
-    if (!pinIncident) return;
-    if (!resolutionPin.trim()) { setPinError('Introduce el PIN para continuar.'); return; }
-    setPinError('');
-    await changeMaintenanceStatus(pinIncident, 'resuelta', resolutionPin.trim());
-    setPinIncident(null);
-    setResolutionPin('');
-  };
-
-  const toggleNotes = async (incidentId: string) => {
-    if (expandedId === incidentId) {
-      setExpandedId(null);
-      return;
-    }
-    setExpandedId(incidentId);
+  const openDetail = async (incidentId: string) => {
+    setDetailId(incidentId);
+    setDetailNotes([]);
+    setDetailHistory([]);
     setNoteText('');
-    setNotesLoading(true);
-    const { data, error: notesError } = await supabase
-      .from('mantenimiento_incidencia_notas')
-      .select('id, incidencia_id, contenido, autor_nombre, created_at')
-      .eq('incidencia_id', incidentId)
-      .order('created_at', { ascending: false });
-    if (notesError) {
-      console.error('load maintenance notes failed', notesError);
-      setError('No se pudieron cargar las anotaciones.');
-      setNotes([]);
-    } else {
-      setNotes((data ?? []) as MaintenanceNote[]);
-    }
-    setNotesLoading(false);
+    setNewPhotos([]);
+    setDetailLoading(true);
+    const [notesResult, historyResult] = await Promise.all([
+      supabase.from('mantenimiento_incidencia_notas').select('id, incidencia_id, contenido, autor_nombre, created_at').eq('incidencia_id', incidentId).order('created_at', { ascending: false }),
+      supabase.from('mantenimiento_incidencia_historial').select('id, incidencia_id, tipo, estado_anterior, estado_nuevo, descripcion, actor_nombre, pin_nombre, created_at').eq('incidencia_id', incidentId).order('created_at', { ascending: false }),
+    ]);
+    if (notesResult.error) console.error('load maintenance notes failed', notesResult.error);
+    if (historyResult.error) console.error('load maintenance history failed', historyResult.error);
+    setDetailNotes((notesResult.data ?? []) as MaintenanceNote[]);
+    setDetailHistory((historyResult.data ?? []) as MaintenanceHistoryEntry[]);
+    setDetailLoading(false);
+  };
+
+  const closeDetail = () => {
+    setDetailId(null);
+    setNewPhotos([]);
   };
 
   const addNote = async () => {
-    if (!expandedId || !noteText.trim()) return;
+    if (!detailId || !noteText.trim()) return;
     setNoteSaving(true);
     setError('');
     const { error: noteError } = await supabase.rpc('mantenimiento_agregar_anotacion', {
-      p_incidencia_id: expandedId,
+      p_incidencia_id: detailId,
       p_contenido: noteText.trim(),
     });
     if (noteError) {
@@ -273,10 +282,63 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
       setError('No se pudo guardar la anotación.');
     } else {
       setNoteText('');
-      const { data } = await supabase.from('mantenimiento_incidencia_notas').select('id, incidencia_id, contenido, autor_nombre, created_at').eq('incidencia_id', expandedId).order('created_at', { ascending: false });
-      setNotes((data ?? []) as MaintenanceNote[]);
+      const { data } = await supabase.from('mantenimiento_incidencia_notas').select('id, incidencia_id, contenido, autor_nombre, created_at').eq('incidencia_id', detailId).order('created_at', { ascending: false });
+      setDetailNotes((data ?? []) as MaintenanceNote[]);
+      const { data: historyData } = await supabase.from('mantenimiento_incidencia_historial').select('id, incidencia_id, tipo, estado_anterior, estado_nuevo, descripcion, actor_nombre, pin_nombre, created_at').eq('incidencia_id', detailId).order('created_at', { ascending: false });
+      setDetailHistory((historyData ?? []) as MaintenanceHistoryEntry[]);
     }
     setNoteSaving(false);
+  };
+
+  const addDetailPhotos = (files: File[]) => {
+    setNewPhotos((previous) => {
+      const next = [...previous];
+      for (const file of files) {
+        if (next.length >= 5) break;
+        if (!file.type.startsWith('image/')) continue;
+        if (file.size > 10 * 1024 * 1024) continue;
+        next.push({ file, preview: URL.createObjectURL(file) });
+      }
+      return next;
+    });
+  };
+
+  const removeDetailPhoto = (index: number) => {
+    setNewPhotos((previous) => {
+      const photo = previous[index];
+      if (photo) URL.revokeObjectURL(photo.preview);
+      return previous.filter((_, photoIndex) => photoIndex !== index);
+    });
+  };
+
+  const uploadDetailPhotos = async () => {
+    if (!detailId || newPhotos.length === 0) return;
+    setPhotoUploading(true);
+    setError('');
+    try {
+      for (const photo of newPhotos) {
+        const safeName = photo.file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const path = `mantenimiento/${detailId}/${crypto.randomUUID()}-${safeName}`;
+        const { error: uploadError } = await supabase.storage.from('incidencias-fotos').upload(path, photo.file, {
+          upsert: false,
+          contentType: photo.file.type,
+        });
+        if (uploadError) throw uploadError;
+        const { error: photoError } = await supabase.rpc('mantenimiento_registrar_foto', {
+          p_incidencia_id: detailId,
+          p_storage_path: path,
+          p_nombre_archivo: photo.file.name,
+        });
+        if (photoError) throw photoError;
+      }
+      setNewPhotos([]);
+      await loadMaintenance();
+    } catch (uploadCause) {
+      console.error('maintenance photo upload failed', uploadCause);
+      setError('No se pudieron subir las fotos. Inténtalo de nuevo.');
+    } finally {
+      setPhotoUploading(false);
+    }
   };
 
   const asignarIncidencia = async (incident: MaintenanceIncident, tecnicoId: string) => {
@@ -294,6 +356,19 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
       await loadMaintenance();
     }
     setSavingId(null);
+  };
+
+  const resolveWithPin = async () => {
+    if (!pinIncident) return;
+    if (!resolutionPin.trim()) { setPinError('Introduce el PIN para continuar.'); return; }
+    if (!resolutionText.trim()) { setPinError('Explica qué ha pasado y cómo se ha resuelto.'); return; }
+    setPinError('');
+    const target = pinIncident;
+    setPinIncident(null);
+    setResolutionPin('');
+    const text = resolutionText.trim();
+    setResolutionText('');
+    await changeMaintenanceStatus(target, 'resuelta', text.length ? text : undefined, text);
   };
 
   const filteredMaintenance = incidencias.filter((incident) => {
@@ -316,6 +391,9 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     return true;
   });
 
+  const detailIncident = incidencias.find((incident) => incident.id === detailId) ?? null;
+  const detailPhotos = photos.filter((photo) => photo.incidencia_id === detailId);
+
   const maintenanceCounts = {
     pendiente: incidencias.filter((incident) => incident.estado === 'pendiente').length,
     en_proceso: incidencias.filter((incident) => incident.estado === 'en_proceso').length,
@@ -325,68 +403,34 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const renderMaintenanceCard = (incident: MaintenanceIncident) => {
     const status = MAINTENANCE_STATUS[incident.estado];
     const incidentPhotos = photos.filter((photo) => photo.incidencia_id === incident.id);
-    const isExpanded = expandedId === incident.id;
-    const assignedTecnico = tecnicos.find((tecnico) => tecnico.id === incident.asignado_a_id);
     return (
-      <div key={incident.id} className="rounded-xl p-4" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: status.dot }} />
-              <span className="text-xs font-bold tracking-wide" style={{ color: '#C2410C' }}>{incident.numero}</span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ backgroundColor: status.bg, color: status.text }}>{status.label}</span>
-              {incident.asignado_a_nombre && <span className="text-xs font-semibold px-2 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: '#FFF7ED', color: '#C2410C' }}><UserRound size={11} /> Derivada a {incident.asignado_a_nombre}</span>}
-            </div>
-            <p className="text-sm mt-2 whitespace-pre-wrap" style={{ color: '#1E293B', lineHeight: 1.55 }}>{incident.descripcion}</p>
-            <div className="flex items-center gap-3 mt-2 flex-wrap text-xs" style={{ color: '#64748B' }}>
-              <span className="flex items-center gap-1"><Building2 size={12} /> {centerName(incident.centro_id)}</span>
-              <span className="flex items-center gap-1"><Clock size={12} /> {new Date(incident.created_at).toLocaleDateString('es-ES')} {new Date(incident.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
-              <span>Registrada por {incident.creado_por_nombre}</span>
-            </div>
-          </div>
-          <div className="relative flex-shrink-0">
-            <select value={incident.estado} onChange={(event) => requestStatus(incident, event.target.value as MaintenanceIncident['estado'])} disabled={savingId === incident.id} className="appearance-none pl-3 pr-8 py-2 rounded-lg text-xs font-semibold outline-none cursor-pointer disabled:opacity-60" style={{ backgroundColor: status.bg, color: status.text, border: `1px solid ${status.dot}55` }}>
-              <option value="pendiente">Pendiente</option>
-              <option value="en_proceso">En proceso</option>
-              <option value="resuelta">Resuelta</option>
-            </select>
-            <ChevronDown size={13} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: status.text }} />
-          </div>
+      <button
+        key={incident.id}
+        onClick={() => void openDetail(incident.id)}
+        disabled={savingId === incident.id}
+        className="w-full text-left rounded-xl p-4 cursor-pointer transition-shadow hover:shadow-md disabled:opacity-60"
+        style={{ backgroundColor: '#FFFFFF', border: `1px solid ${status.dot}55` }}
+      >
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold tracking-wide" style={{ color: '#C2410C' }}>{incident.numero}</span>
+          {incident.asignado_a_nombre && <span className="text-xs font-semibold px-2 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: '#FFF7ED', color: '#C2410C' }}><UserRound size={11} /> {incident.asignado_a_nombre}</span>}
         </div>
-        {incidentPhotos.length > 0 && <div className="flex gap-2 mt-3">{incidentPhotos.map((photo) => <a key={photo.id} href={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} target="_blank" rel="noreferrer" title={photo.nombre_archivo} className="w-14 h-14 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} alt={photo.nombre_archivo} className="w-full h-full object-cover" /></a>)}</div>}
-        <div className="flex items-center gap-3 mt-3 pt-3" style={{ borderTop: '1px solid #F1F5F9' }}>
-          <button onClick={() => void toggleNotes(incident.id)} className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer" style={{ color: '#C2410C' }}><MessageSquare size={13} /> {isExpanded ? 'Ocultar anotaciones' : 'Anotaciones'}</button>
-          {isGestor && incident.estado !== 'resuelta' && (
-            <div className="flex items-center gap-1.5 ml-auto">
-              <UserRound size={13} style={{ color: '#9A3412' }} />
-              <select
-                value={incident.asignado_a_id ?? ''}
-                onChange={(event) => void asignarIncidencia(incident, event.target.value)}
-                disabled={savingId === incident.id}
-                className="appearance-none px-2 py-1.5 rounded-lg text-xs font-semibold outline-none cursor-pointer disabled:opacity-60"
-                style={{ backgroundColor: '#FFF7ED', color: '#9A3412', border: '1px solid #FED7AA' }}
-              >
-                <option value="">Derivar a...</option>
-                {assignedTecnico && !tecnicos.some((tecnico) => tecnico.id === assignedTecnico.id) && <option value={assignedTecnico.id}>{assignedTecnico.nombre}</option>}
-                {tecnicos.map((tecnico) => <option key={tecnico.id} value={tecnico.id}>{tecnico.nombre}</option>)}
-              </select>
-            </div>
-          )}
-          {incident.estado === 'resuelta' && incident.resuelto_por_nombre && <span className="text-xs flex items-center gap-1" style={{ color: '#166534' }}><CheckCircle2 size={12} /> Resuelta por {incident.resuelto_por_nombre}{incident.resuelto_con_pin_nombre ? ` · PIN de ${incident.resuelto_con_pin_nombre}` : ''}</span>}
+        <p className="text-sm mt-2 whitespace-pre-wrap line-clamp-3" style={{ color: '#1E293B', lineHeight: 1.55 }}>{incident.descripcion}</p>
+        {incidentPhotos.length > 0 && <div className="flex items-center gap-1 mt-2 text-xs" style={{ color: '#94A3B8' }}><ImagePlus size={12} /> {incidentPhotos.length} {incidentPhotos.length === 1 ? 'foto' : 'fotos'}</div>}
+        <div className="flex items-center gap-3 mt-2 flex-wrap text-xs" style={{ color: '#64748B' }}>
+          <span className="flex items-center gap-1"><Building2 size={12} /> {centerName(incident.centro_id)}</span>
+          <span className="flex items-center gap-1"><Clock size={12} /> {new Date(incident.created_at).toLocaleDateString('es-ES')} {new Date(incident.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
         </div>
-        {isExpanded && <div className="mt-3 space-y-3 rounded-lg p-3" style={{ backgroundColor: '#FFF7ED' }}>
-          {notesLoading ? <p className="text-xs" style={{ color: '#94A3B8' }}>Cargando anotaciones...</p> : notes.length === 0 ? <p className="text-xs" style={{ color: '#64748B' }}>Todavía no hay anotaciones.</p> : notes.map((note) => <div key={note.id} className="rounded-lg p-2.5" style={{ backgroundColor: '#FFFFFF' }}><p className="text-xs" style={{ color: '#334155', lineHeight: 1.5 }}>{note.contenido}</p><p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{note.autor_nombre} · {new Date(note.created_at).toLocaleString('es-ES')}</p></div>)}
-          <div className="flex gap-2"><textarea value={noteText} onChange={(event) => setNoteText(event.target.value)} rows={2} placeholder="Añadir una anotación para el seguimiento..." className="flex-1 px-3 py-2 rounded-lg text-xs outline-none resize-none" style={{ backgroundColor: '#FFFFFF', border: '1px solid #FED7AA', color: '#1E293B' }} /><button onClick={() => void addNote()} disabled={noteSaving || !noteText.trim()} className="self-end w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><Send size={14} /></button></div>
-        </div>}
-      </div>
+        {incident.estado === 'resuelta' && incident.resuelto_por_nombre && <p className="text-xs mt-2 flex items-center gap-1" style={{ color: '#166534' }}><CheckCircle2 size={12} /> {incident.resuelto_por_nombre}{incident.resuelto_con_pin_nombre ? ` · PIN de ${incident.resuelto_con_pin_nombre}` : ''}</p>}
+      </button>
     );
   };
 
   return (
     <div className="space-y-6">
       {!embedded && <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Incidencias</h2><p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{isTecnico ? 'Las incidencias derivadas a ti aparecerán aquí.' : 'Revisa las incidencias de mantenimiento y derívalas a la persona que las resolverá.'}</p></div>
-        <button onClick={() => void load()} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer hover:opacity-90" style={{ backgroundColor: '#FFF7ED', color: '#C2410C', border: '1px solid #FED7AA' }}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar <span className="text-xs font-bold px-1.5 py-0.5 rounded-full" style={{ backgroundColor: '#FFFFFF', color: '#C2410C' }}>{maintenanceCounts.pendiente}</span></button>
+        <div><h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>Incidencias</h2><p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{isTecnico ? 'Las incidencias derivadas a ti aparecerán aquí.' : 'Haz clic en una tarjeta para ver su detalle, fotos y trazabilidad.'}</p></div>
+        <button onClick={() => void load()} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer hover:opacity-90" style={{ backgroundColor: '#FFF7ED', color: '#C2410C', border: '1px solid #FED7AA' }}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar</button>
       </div>}
 
       {!maintenanceOnly && <div className="flex gap-1 p-1 rounded-xl w-fit" style={{ backgroundColor: '#FFEDD5' }}>
@@ -394,15 +438,138 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
         <button onClick={() => { setView('residentes'); setFilterEstado(''); }} className="px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: view === 'residentes' ? '#FFFFFF' : 'transparent', color: view === 'residentes' ? '#0369A1' : '#9A3412' }}>Incidencias de residentes</button>
       </div>}
 
-      {view === 'mantenimiento' && <div className="grid grid-cols-3 gap-3">{(['pendiente', 'en_proceso', 'resuelta'] as const).map((key) => <div key={key} className="rounded-xl p-4" style={{ backgroundColor: MAINTENANCE_STATUS[key].bg, border: `1px solid ${MAINTENANCE_STATUS[key].dot}44` }}><p className="text-xs font-semibold uppercase tracking-wider" style={{ color: MAINTENANCE_STATUS[key].text }}>{MAINTENANCE_STATUS[key].label}</p><p className="text-2xl font-bold mt-1" style={{ color: MAINTENANCE_STATUS[key].text }}>{maintenanceCounts[key]}</p></div>)}</div>}
-
-      <div className="flex flex-wrap gap-3"><div className="flex-1 min-w-[200px]"><input type="text" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={view === 'mantenimiento' ? 'Buscar por número, descripción o persona...' : 'Buscar por título, residente o descripción...'} className="w-full px-3 py-2.5 rounded-xl text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#1E293B' }} /></div><select value={filterCentro} onChange={(event) => setFilterCentro(event.target.value)} className="px-3 py-2.5 rounded-xl text-xs outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#1E293B' }}><option value="">Todos los centros</option>{centros.map((center) => <option key={center.id} value={center.id}>{center.nombre}</option>)}</select><select value={filterEstado} onChange={(event) => setFilterEstado(event.target.value)} className="px-3 py-2.5 rounded-xl text-xs outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#1E293B' }}><option value="">Todos los estados</option>{view === 'mantenimiento' ? <><option value="pendiente">Pendiente</option><option value="en_proceso">En proceso</option><option value="resuelta">Resuelta</option></> : <><option value="pendiente">Pendiente</option><option value="urgente">Urgente</option><option value="resuelta">Resuelta</option></>}</select></div>
+      <div className="flex flex-wrap gap-3"><div className="flex-1 min-w-[200px]"><input type="text" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={view === 'mantenimiento' ? 'Buscar por número, descripción o persona...' : 'Buscar por título, residente o descripción...'} className="w-full px-3 py-2.5 rounded-xl text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#1E293B' }} /></div><select value={filterCentro} onChange={(event) => setFilterCentro(event.target.value)} className="px-3 py-2.5 rounded-xl text-xs outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#1E293B' }}><option value="">Todos los centros</option>{centros.map((center) => <option key={center.id} value={center.id}>{center.nombre}</option>)}</select><select value={filterEstado} onChange={(event) => setFilterEstado(event.target.value)} className="px-3 py-2.5 rounded-xl text-xs outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#1E293B' }}><option value="">Todos los estados</option>{view === 'mantenimiento' ? <><option value="pendiente">Pendientes</option><option value="en_proceso">En proceso</option><option value="resuelta">Finalizada</option></> : <><option value="pendiente">Pendiente</option><option value="urgente">Urgente</option><option value="resuelta">Resuelta</option></>}</select></div>
 
       {error && <div className="flex items-center gap-2 px-3 py-2 rounded-lg" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}><AlertTriangle size={14} style={{ color: '#DC2626' }} /><p className="text-xs" style={{ color: '#DC2626' }}>{error}</p></div>}
 
-      {loading ? <div className="flex items-center justify-center py-16"><RefreshCw size={20} className="animate-spin" style={{ color: '#94A3B8' }} /></div> : view === 'mantenimiento' ? (filteredMaintenance.length === 0 ? <EmptyState icon={<Wrench size={32} />} text={isTecnico ? 'No hay incidencias derivadas a ti todavía' : 'No hay incidencias de mantenimiento'} /> : <div className="space-y-3">{filteredMaintenance.map(renderMaintenanceCard)}</div>) : (filteredLegacy.length === 0 ? <EmptyState icon={<AlertTriangle size={32} />} text="No hay incidencias de residentes" /> : <div className="space-y-3">{filteredLegacy.map((incident) => { const status = LEGACY_STATUS[incident.estado] ?? LEGACY_STATUS.pendiente; return <div key={incident.id} className="rounded-xl p-4" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-start justify-between gap-3"><div><span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ backgroundColor: status.bg, color: status.text }}>{status.label}</span><p className="text-sm font-semibold mt-2" style={{ color: '#1E293B' }}>{incident.titulo}</p><p className="text-xs mt-1" style={{ color: '#64748B' }}>{incident.residente_nombre} · {incident.centro_nombre ?? 'Sin centro'}</p><p className="text-xs mt-2" style={{ color: '#475569' }}>{incident.descripcion}</p></div><span className="text-xs" style={{ color: '#94A3B8' }}>{new Date(incident.fecha).toLocaleDateString('es-ES')}</span></div></div>; })}</div>)}
+      {loading ? <div className="flex items-center justify-center py-16"><RefreshCw size={20} className="animate-spin" style={{ color: '#94A3B8' }} /></div> : view === 'mantenimiento' ? (filteredMaintenance.length === 0 ? <EmptyState icon={<Wrench size={32} />} text={isTecnico ? 'No hay incidencias derivadas a ti todavía' : 'No hay incidencias de mantenimiento'} /> : (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+          {(['pendiente', 'en_proceso', 'resuelta'] as const).map((column) => {
+            const columnStatus = MAINTENANCE_STATUS[column];
+            const columnIncidents = filteredMaintenance.filter((incident) => incident.estado === column);
+            return (
+              <div key={column} className="rounded-xl p-3 space-y-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2" style={{ color: columnStatus.text }}>
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: columnStatus.dot }} /> {columnStatus.label}
+                  </span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: columnStatus.bg, color: columnStatus.text }}>{columnIncidents.length}</span>
+                </div>
+                {columnIncidents.map(renderMaintenanceCard)}
+                {columnIncidents.length === 0 && <p className="text-xs text-center py-6" style={{ color: '#94A3B8' }}>Sin incidencias</p>}
+              </div>
+            );
+          })}
+        </div>
+      )) : (filteredLegacy.length === 0 ? <EmptyState icon={<AlertTriangle size={32} />} text="No hay incidencias de residentes" /> : <div className="space-y-3">{filteredLegacy.map((incident) => { const status = LEGACY_STATUS[incident.estado] ?? LEGACY_STATUS.pendiente; return <div key={incident.id} className="rounded-xl p-4" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-start justify-between gap-3"><div><span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ backgroundColor: status.bg, color: status.text }}>{status.label}</span><p className="text-sm font-semibold mt-2" style={{ color: '#1E293B' }}>{incident.titulo}</p><p className="text-xs mt-1" style={{ color: '#64748B' }}>{incident.residente_nombre} · {incident.centro_nombre ?? 'Sin centro'}</p><p className="text-xs mt-2" style={{ color: '#475569' }}>{incident.descripcion}</p></div><span className="text-xs" style={{ color: '#94A3B8' }}>{new Date(incident.fecha).toLocaleDateString('es-ES')}</span></div></div>; })}</div>)}
 
-      {pinIncident && <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }}><div className="w-full max-w-sm rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}><div className="flex items-start gap-3 mb-5"><div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#ECFDF5' }}><KeyRound size={18} style={{ color: '#047857' }} /></div><div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Confirmar resolución</h3><p className="text-sm mt-1" style={{ color: '#64748B' }}>La resolución quedará registrada con el titular del PIN.</p></div></div><input autoFocus type="password" inputMode="numeric" maxLength={12} value={resolutionPin} onChange={(event) => setResolutionPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void resolveWithPin(); }} className="w-full px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />{pinError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{pinError}</p>}<div className="flex justify-end gap-2 mt-6"><button onClick={() => setPinIncident(null)} className="px-4 py-2 rounded-lg text-sm cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => void resolveWithPin()} disabled={savingId === pinIncident.id} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}>{savingId === pinIncident.id ? 'Guardando...' : 'Confirmar'}</button></div></div></div>}
+      {detailIncident && <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }} onClick={closeDetail}>
+        <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }} onClick={(event) => event.stopPropagation()}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold tracking-wide" style={{ color: '#C2410C' }}>{detailIncident.numero}</span>
+                <span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ backgroundColor: MAINTENANCE_STATUS[detailIncident.estado].bg, color: MAINTENANCE_STATUS[detailIncident.estado].text }}>{MAINTENANCE_STATUS[detailIncident.estado].label}</span>
+              </div>
+              <h3 className="text-sm font-semibold mt-2 whitespace-pre-wrap" style={{ color: '#0F172A', lineHeight: 1.55 }}>{detailIncident.descripcion}</h3>
+              <p className="text-xs mt-1.5" style={{ color: '#64748B' }}>{centerName(detailIncident.centro_id)} · {new Date(detailIncident.created_at).toLocaleDateString('es-ES')} {new Date(detailIncident.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} · Registrada por {detailIncident.creado_por_nombre}</p>
+            </div>
+            <button onClick={closeDetail} className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}><X size={15} /></button>
+          </div>
+
+          {detailPhotos.length > 0 && <div className="flex gap-2 mt-4 flex-wrap">{detailPhotos.map((photo) => <a key={photo.id} href={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} target="_blank" rel="noreferrer" title={photo.nombre_archivo} className="w-16 h-16 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} alt={photo.nombre_archivo} className="w-full h-full object-cover" /></a>)}</div>}
+
+          {isDerivador && detailIncident.estado !== 'resuelta' && (
+            <div className="mt-4 rounded-xl p-3" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA' }}>
+              <div className="flex items-center gap-2">
+                <UserRound size={14} style={{ color: '#9A3412' }} />
+                <span className="text-xs font-semibold" style={{ color: '#9A3412' }}>Derivar a...</span>
+                {detailIncident.asignado_a_nombre && <span className="text-xs" style={{ color: '#C2410C' }}>Actualmente: {detailIncident.asignado_a_nombre}</span>}
+                <select
+                  value=""
+                  onChange={(event) => void asignarIncidencia(detailIncident, event.target.value)}
+                  disabled={savingId === detailIncident.id}
+                  className="appearance-none ml-auto px-2 py-1.5 rounded-lg text-xs font-semibold outline-none cursor-pointer disabled:opacity-60"
+                  style={{ backgroundColor: '#FFFFFF', color: '#9A3412', border: '1px solid #FED7AA' }}
+                >
+                  <option value="">Elegir persona</option>
+                  {tecnicos.map((tecnico) => <option key={tecnico.id} value={tecnico.id}>{tecnico.nombre}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-1 p-1 rounded-xl w-fit mt-5" style={{ backgroundColor: '#F1F5F9' }}>
+            <button onClick={() => { setDetailId(detailIncident.id); }} className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#0F172A', boxShadow: '0 1px 2px rgba(15,23,42,0.08)' }}>Trazabilidad</button>
+          </div>
+
+          <div className="mt-4">
+            <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Trazabilidad (fecha y hora)</h4>
+            {detailLoading ? <p className="text-xs mt-2" style={{ color: '#94A3B8' }}>Cargando...</p> : detailHistory.length === 0 ? <p className="text-xs mt-2" style={{ color: '#94A3B8' }}>Sin movimientos registrados.</p> : (
+              <div className="mt-2 space-y-2">
+                {detailHistory.map((entry) => {
+                  const typeInfo = HISTORY_TYPE_LABEL[entry.tipo] ?? { label: entry.tipo, color: '#64748B' };
+                  return (
+                    <div key={entry.id} className="rounded-lg p-2.5" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded" style={{ backgroundColor: '#FFFFFF', color: typeInfo.color, border: `1px solid ${typeInfo.color}33` }}>{typeInfo.label}</span>
+                        <span className="text-xs font-semibold" style={{ color: '#334155' }}>{entry.actor_nombre}</span>
+                        {entry.pin_nombre && <span className="text-[10px]" style={{ color: '#94A3B8' }}>PIN de {entry.pin_nombre}</span>}
+                        <span className="text-[10px] ml-auto" style={{ color: '#94A3B8' }}>{new Date(entry.created_at).toLocaleDateString('es-ES')} {new Date(entry.created_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
+                      </div>
+                      {entry.descripcion && entry.tipo !== 'anotacion' && <p className="text-xs mt-1.5 whitespace-pre-wrap" style={{ color: '#475569', lineHeight: 1.5 }}>{entry.descripcion}</p>}
+                      {entry.estado_anterior && entry.estado_nuevo && entry.estado_anterior !== entry.estado_nuevo && <p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{MAINTENANCE_STATUS[entry.estado_anterior as MaintenanceIncident['estado']]?.label ?? entry.estado_anterior} → {MAINTENANCE_STATUS[entry.estado_nuevo as MaintenanceIncident['estado']]?.label ?? entry.estado_nuevo}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5">
+            <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Anotaciones</h4>
+            {detailNotes.length === 0 && !detailLoading ? <p className="text-xs mt-2" style={{ color: '#94A3B8' }}>Todavía no hay anotaciones.</p> : (
+              <div className="mt-2 space-y-2">
+                {detailNotes.map((note) => <div key={note.id} className="rounded-lg p-2.5" style={{ backgroundColor: '#FFF7ED' }}><p className="text-xs whitespace-pre-wrap" style={{ color: '#334155', lineHeight: 1.5 }}>{note.contenido}</p><p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{note.autor_nombre} · {new Date(note.created_at).toLocaleString('es-ES')}</p></div>)}
+              </div>
+            )}
+            <div className="flex gap-2 mt-3">
+              <textarea value={noteText} onChange={(event) => setNoteText(event.target.value)} rows={2} placeholder="Añadir una anotación para el seguimiento..." className="flex-1 px-3 py-2 rounded-lg text-xs outline-none resize-none" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0', color: '#1E293B' }} />
+              <button onClick={() => void addNote()} disabled={noteSaving || !noteText.trim()} className="self-end w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><Send size={14} /></button>
+            </div>
+          </div>
+
+          <div className="mt-5">
+            <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Añadir fotos</h4>
+            <div className="flex gap-2 mt-2 flex-wrap items-center">
+              {newPhotos.map((photo, index) => <div key={photo.preview} className="relative w-16 h-16 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={photo.preview} alt="preview" className="w-full h-full object-cover" /><button onClick={() => removeDetailPhoto(index)} className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'rgba(15,23,42,0.6)', color: '#FFFFFF' }}><X size={11} /></button></div>)}
+              {newPhotos.length < 5 && (
+                <label className="w-16 h-16 rounded-lg flex flex-col items-center justify-center cursor-pointer gap-1" style={{ border: '1px dashed #CBD5E1', color: '#64748B' }}>
+                  <ImagePlus size={16} />
+                  <span className="text-[10px]">Añadir</span>
+                  <input type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addDetailPhotos(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+                </label>
+              )}
+              {newPhotos.length > 0 && <button onClick={() => void uploadDetailPhotos()} disabled={photoUploading} className="px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}>{photoUploading ? 'Subiendo...' : 'Subir fotos'}</button>}
+            </div>
+          </div>
+
+          {detailIncident.estado !== 'resuelta' && (
+            <div className="mt-5 flex justify-end">
+              <button onClick={() => { setResolutionText(''); setResolutionPin(''); setPinError(''); setPinIncident(detailIncident); }} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}><CheckCircle2 size={15} /> Finalizar incidencia</button>
+            </div>
+          )}
+          {detailIncident.estado === 'resuelta' && detailIncident.resolucion && (
+            <div className="mt-5 rounded-xl p-3" style={{ backgroundColor: '#ECFDF5', border: '1px solid #A7F3D0' }}>
+              <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#166534' }}>Resolución</h4>
+              <p className="text-xs mt-1.5 whitespace-pre-wrap" style={{ color: '#065F46', lineHeight: 1.55 }}>{detailIncident.resolucion}</p>
+              <p className="text-[10px] mt-2" style={{ color: '#047857' }}>{detailIncident.resuelto_por_nombre}{detailIncident.resuelto_con_pin_nombre ? ` · PIN de ${detailIncident.resuelto_con_pin_nombre}` : ''}{detailIncident.fecha_resolucion ? ` · ${new Date(detailIncident.fecha_resolucion).toLocaleDateString('es-ES')} ${new Date(detailIncident.fecha_resolucion).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+            </div>
+          )}
+        </div>
+      </div>}
+
+      {pinIncident && <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(15,23,42,0.5)' }}><div className="w-full max-w-sm rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: '#FFFFFF' }}><div className="flex items-start gap-3 mb-4"><div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: '#ECFDF5' }}><KeyRound size={18} style={{ color: '#047857' }} /></div><div><h3 className="font-bold text-base" style={{ color: '#0F172A' }}>Finalizar incidencia</h3><p className="text-sm mt-1" style={{ color: '#64748B' }}>Explica qué ha pasado y cómo se ha resuelto. Quedará registrada con el titular del PIN.</p></div></div><textarea autoFocus value={resolutionText} onChange={(event) => setResolutionText(event.target.value)} rows={3} placeholder="Qué ha pasado y cómo se ha resuelto..." className="w-full px-3 py-2.5 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} /><input type="password" inputMode="numeric" maxLength={12} placeholder="PIN" value={resolutionPin} onChange={(event) => setResolutionPin(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void resolveWithPin(); }} className="w-full mt-2 px-3 py-2.5 rounded-lg text-sm outline-none tracking-[0.25em]" style={{ border: '1px solid #CBD5E1', backgroundColor: '#F8FAFC', color: '#0F172A' }} />{pinError && <p className="mt-2 text-xs" style={{ color: '#DC2626' }}>{pinError}</p>}<div className="flex justify-end gap-2 mt-6"><button onClick={() => setPinIncident(null)} className="px-4 py-2 rounded-lg text-sm cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}>Cancelar</button><button onClick={() => void resolveWithPin()} disabled={savingId === pinIncident.id} className="px-4 py-2 rounded-lg text-sm font-semibold cursor-pointer disabled:opacity-60" style={{ backgroundColor: '#047857', color: '#FFFFFF' }}>{savingId === pinIncident.id ? 'Guardando...' : 'Finalizar'}</button></div></div></div>}
     </div>
   );
 }

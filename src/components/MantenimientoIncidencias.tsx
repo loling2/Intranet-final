@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle, Building2, Camera, CheckCircle2, Clock, ImagePlus, KeyRound,
-  RefreshCw, Send, UserRound, Wrench, X,
+  AlertTriangle, Building2, Camera, CheckCircle2, Clock, FileText, ImagePlus, KeyRound,
+  RefreshCw, Save, Send, UserRound, Wrench, X,
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +23,15 @@ interface MaintenancePartData {
   trabajador?: string;
   observacionesGenerales?: string;
   actividades?: MaintenancePartActivity[];
+}
+
+interface MaintenanceAssignment {
+  id: string;
+  incidencia_id: string;
+  asignado_a_id: string;
+  asignado_a_nombre: string;
+  asignado_por_nombre: string;
+  asignado_en: string;
 }
 
 interface MaintenanceIncident {
@@ -54,6 +63,18 @@ interface MaintenancePhoto {
   incidencia_id: string;
   storage_path: string;
   nombre_archivo: string;
+}
+
+function createPartActivity(): MaintenancePartActivity {
+  return { fecha: new Date().toISOString().slice(0, 10), ubicacion: '', horas: '', importeMaterial: '', lugarCompra: '', tipoActividad: '', descripcion: '', observaciones: '' };
+}
+
+function createPartDraft(part: MaintenancePartData | null, defaultWorker: string): MaintenancePartData {
+  return {
+    trabajador: part?.trabajador ?? defaultWorker,
+    observacionesGenerales: part?.observacionesGenerales ?? '',
+    actividades: part?.actividades?.length ? part.actividades.map((activity) => ({ ...activity })) : [createPartActivity()],
+  };
 }
 
 interface MaintenanceNote {
@@ -107,6 +128,7 @@ const HISTORY_TYPE_LABEL: Record<string, { label: string; color: string }> = {
   estado: { label: 'Estado', color: '#1D4ED8' },
   asignacion: { label: 'Derivación', color: '#C2410C' },
   anotacion: { label: 'Anotación', color: '#64748B' },
+  parte: { label: 'Parte guardado', color: '#C2410C' },
   foto: { label: 'Foto', color: '#7C2D12' },
 };
 
@@ -120,6 +142,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const [incidencias, setIncidencias] = useState<MaintenanceIncident[]>([]);
   const [legacyIncidencias, setLegacyIncidencias] = useState<LegacyIncident[]>([]);
   const [photos, setPhotos] = useState<MaintenancePhoto[]>([]);
+  const [assignments, setAssignments] = useState<MaintenanceAssignment[]>([]);
   const [centros, setCentros] = useState<Centro[]>([]);
   const [filterCentro, setFilterCentro] = useState('');
   const [filterEstado, setFilterEstado] = useState('');
@@ -132,6 +155,9 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const [resolutionPin, setResolutionPin] = useState('');
   const [pinError, setPinError] = useState('');
   const [tecnicos, setTecnicos] = useState<TecnicoOption[]>([]);
+  const [selectedAssignees, setSelectedAssignees] = useState<string[]>([]);
+  const [assigning, setAssigning] = useState(false);
+  const [draggingIncidentId, setDraggingIncidentId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailNotes, setDetailNotes] = useState<MaintenanceNote[]>([]);
   const [detailHistory, setDetailHistory] = useState<MaintenanceHistoryEntry[]>([]);
@@ -141,6 +167,9 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const [newPhotos, setNewPhotos] = useState<{ file: File; preview: string }[]>([]);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoDragActive, setPhotoDragActive] = useState(false);
+  const [partOpen, setPartOpen] = useState(false);
+  const [partDraft, setPartDraft] = useState<MaintenancePartData>(createPartDraft(null, ''));
+  const [partSaving, setPartSaving] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
@@ -173,14 +202,18 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     const rows = (data ?? []) as MaintenanceIncident[];
     setIncidencias(rows);
     if (rows.length > 0) {
-      const { data: photoData, error: photoError } = await supabase
-        .from('mantenimiento_incidencia_fotos')
-        .select('id, incidencia_id, storage_path, nombre_archivo')
-        .in('incidencia_id', rows.map((row) => row.id));
-      if (photoError) console.error('load maintenance photos failed', photoError);
-      setPhotos((photoData ?? []) as MaintenancePhoto[]);
+      const incidentIds = rows.map((row) => row.id);
+      const [photoResult, assignmentResult] = await Promise.all([
+        supabase.from('mantenimiento_incidencia_fotos').select('id, incidencia_id, storage_path, nombre_archivo').in('incidencia_id', incidentIds),
+        supabase.from('mantenimiento_incidencia_asignaciones').select('id, incidencia_id, asignado_a_id, asignado_a_nombre, asignado_por_nombre, asignado_en').in('incidencia_id', incidentIds).order('asignado_en', { ascending: true }),
+      ]);
+      if (photoResult.error) console.error('load maintenance photos failed', photoResult.error);
+      if (assignmentResult.error) console.error('load maintenance assignments failed', assignmentResult.error);
+      setPhotos((photoResult.data ?? []) as MaintenancePhoto[]);
+      setAssignments((assignmentResult.data ?? []) as MaintenanceAssignment[]);
     } else {
       setPhotos([]);
+      setAssignments([]);
     }
     setLoading(false);
   }, []);
@@ -260,7 +293,7 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     });
     if (statusError) {
       console.error('update maintenance incident failed', statusError);
-      setError(statusError.message.includes('PIN_INVALID') ? 'El PIN no es válido.' : 'No se pudo actualizar la incidencia.');
+      setError(statusError.message.includes('PIN_INVALID') ? 'El PIN no es válido.' : statusError.message.includes('ASSIGNMENT_REQUIRED') ? 'Antes de cambiar el estado debes derivar la incidencia al menos a una persona.' : 'No se pudo actualizar la incidencia.');
     } else {
       await loadMaintenance();
     }
@@ -273,21 +306,31 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     setDetailHistory([]);
     setNoteText('');
     setNewPhotos([]);
+    setSelectedAssignees([]);
+    setPartOpen(false);
+    const incident = incidencias.find((item) => item.id === incidentId);
+    const incidentAssignments = assignments.filter((assignment) => assignment.incidencia_id === incidentId);
+    setPartDraft(createPartDraft(incident?.parte_datos ?? null, incidentAssignments[0]?.asignado_a_nombre ?? ''));
     setDetailLoading(true);
-    const [notesResult, historyResult] = await Promise.all([
+    const [notesResult, historyResult, assignmentResult] = await Promise.all([
       supabase.from('mantenimiento_incidencia_notas').select('id, incidencia_id, contenido, autor_nombre, created_at').eq('incidencia_id', incidentId).order('created_at', { ascending: false }),
       supabase.from('mantenimiento_incidencia_historial').select('id, incidencia_id, tipo, estado_anterior, estado_nuevo, descripcion, actor_nombre, pin_nombre, created_at').eq('incidencia_id', incidentId).order('created_at', { ascending: false }),
+      supabase.from('mantenimiento_incidencia_asignaciones').select('id, incidencia_id, asignado_a_id, asignado_a_nombre, asignado_por_nombre, asignado_en').eq('incidencia_id', incidentId).order('asignado_en', { ascending: true }),
     ]);
     if (notesResult.error) console.error('load maintenance notes failed', notesResult.error);
     if (historyResult.error) console.error('load maintenance history failed', historyResult.error);
     setDetailNotes((notesResult.data ?? []) as MaintenanceNote[]);
     setDetailHistory((historyResult.data ?? []) as MaintenanceHistoryEntry[]);
+    const loadedAssignments = (assignmentResult.data ?? []) as MaintenanceAssignment[];
+    setAssignments((current) => [...current.filter((assignment) => assignment.incidencia_id !== incidentId), ...loadedAssignments]);
     setDetailLoading(false);
   };
 
   const closeDetail = () => {
     setDetailId(null);
     setNewPhotos([]);
+    setPartOpen(false);
+    setSelectedAssignees([]);
   };
 
   const addNote = async () => {
@@ -361,21 +404,85 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
     });
   };
 
-  const asignarIncidencia = async (incident: MaintenanceIncident, tecnicoId: string) => {
-    if (!tecnicoId) return;
+  const asignarIncidencias = async (incident: MaintenanceIncident, tecnicoIds: string[]) => {
+    if (tecnicoIds.length === 0) return;
+    setAssigning(true);
     setSavingId(incident.id);
     setError('');
-    const { error: assignError } = await supabase.rpc('mantenimiento_asignar_incidencia', {
+    const { error: assignError } = await supabase.rpc('mantenimiento_asignar_incidencias', {
       p_incidencia_id: incident.id,
-      p_asignado_a: tecnicoId,
+      p_asignados: tecnicoIds,
     });
     if (assignError) {
-      console.error('assign maintenance incident failed', assignError);
-      setError('No se pudo derivar la incidencia. Inténtalo de nuevo.');
+      console.error('assign maintenance incidents failed', assignError);
+      setError(assignError.message.includes('TECNICO_INVALID') ? 'Solo puedes derivar a personas activas del centro Mantenimiento.' : 'No se pudo derivar la incidencia. Inténtalo de nuevo.');
     } else {
+      setSelectedAssignees([]);
       await loadMaintenance();
+      await openDetail(incident.id);
     }
+    setAssigning(false);
     setSavingId(null);
+  };
+
+  const savePart = async () => {
+    if (!detailId) return;
+    if (!partDraft.trabajador?.trim()) {
+      setError('Indica el trabajador del parte.');
+      return;
+    }
+    if (!partDraft.actividades?.length || partDraft.actividades.some((activity) => !activity.fecha || !activity.descripcion?.trim())) {
+      setError('Completa la fecha y la descripción de cada actividad.');
+      return;
+    }
+    setPartSaving(true);
+    setError('');
+    const normalizedPart: MaintenancePartData = {
+      trabajador: partDraft.trabajador.trim(),
+      observacionesGenerales: partDraft.observacionesGenerales?.trim() ?? '',
+      actividades: partDraft.actividades.map((activity) => ({
+        fecha: activity.fecha ?? '',
+        ubicacion: activity.ubicacion?.trim() ?? '',
+        horas: activity.horas?.trim() ?? '',
+        importeMaterial: activity.importeMaterial?.trim() ?? '',
+        lugarCompra: activity.lugarCompra?.trim() ?? '',
+        tipoActividad: activity.tipoActividad?.trim() ?? '',
+        descripcion: activity.descripcion?.trim() ?? '',
+        observaciones: activity.observaciones?.trim() ?? '',
+      })),
+    };
+    const { error: partError } = await supabase.rpc('mantenimiento_guardar_parte', {
+      p_incidencia_id: detailId,
+      p_parte_datos: normalizedPart,
+    });
+    if (partError) {
+      console.error('save maintenance part failed', partError);
+      setError('No se pudo guardar el parte de trabajo.');
+    } else {
+      setPartDraft(normalizedPart);
+      setPartOpen(false);
+      await loadMaintenance();
+      await openDetail(detailId);
+    }
+    setPartSaving(false);
+  };
+
+  const moveIncident = async (incident: MaintenanceIncident, nextStatus: MaintenanceIncident['estado']) => {
+    if (incident.estado === nextStatus) return;
+    const hasAssignment = assignments.some((assignment) => assignment.incidencia_id === incident.id)
+      || Boolean(incident.asignado_a_id);
+    if ((nextStatus === 'en_proceso' || nextStatus === 'resuelta') && !hasAssignment) {
+      setError('Antes de mover la incidencia debes derivarla al menos a una persona.');
+      return;
+    }
+    if (nextStatus === 'resuelta') {
+      setResolutionText('');
+      setResolutionPin('');
+      setPinError('');
+      setPinIncident(incident);
+      return;
+    }
+    await changeMaintenanceStatus(incident, nextStatus);
   };
 
   const resolveWithPin = async () => {
@@ -419,17 +526,23 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
   const renderMaintenanceCard = (incident: MaintenanceIncident) => {
     const status = MAINTENANCE_STATUS[incident.estado];
     const incidentPhotos = photos.filter((photo) => photo.incidencia_id === incident.id);
+    const incidentAssignments = assignments.filter((assignment) => assignment.incidencia_id === incident.id);
+    const assignedNames = incidentAssignments.map((assignment) => assignment.asignado_a_nombre);
+    if (assignedNames.length === 0 && incident.asignado_a_nombre) assignedNames.push(incident.asignado_a_nombre);
     return (
       <button
         key={incident.id}
         onClick={() => void openDetail(incident.id)}
+        onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; setDraggingIncidentId(incident.id); }}
+        onDragEnd={() => setDraggingIncidentId(null)}
+        draggable
         disabled={savingId === incident.id}
-        className="w-full text-left rounded-xl p-4 cursor-pointer transition-shadow hover:shadow-md disabled:opacity-60"
-        style={{ backgroundColor: '#FFFFFF', border: `1px solid ${status.dot}55` }}
+        className="w-full text-left rounded-xl p-4 cursor-grab active:cursor-grabbing transition-all hover:shadow-md disabled:opacity-60"
+        style={{ backgroundColor: '#FFFFFF', border: `1px solid ${status.dot}55`, opacity: draggingIncidentId === incident.id ? 0.55 : 1 }}
       >
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold tracking-wide" style={{ color: '#C2410C' }}>{incident.numero}</span>
-          {incident.asignado_a_nombre && <span className="text-xs font-semibold px-2 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: '#FFF7ED', color: '#C2410C' }}><UserRound size={11} /> {incident.asignado_a_nombre}</span>}
+          {assignedNames.length > 0 && <span className="text-xs font-semibold px-2 py-0.5 rounded flex items-center gap-1" style={{ backgroundColor: '#FFF7ED', color: '#C2410C' }}><UserRound size={11} /> {assignedNames.length === 1 ? assignedNames[0] : `${assignedNames.length} personas derivadas`}</span>}
         </div>
         <p className="text-sm mt-2 whitespace-pre-wrap line-clamp-3" style={{ color: '#1E293B', lineHeight: 1.55 }}>{incident.descripcion}</p>
         {incidentPhotos.length > 0 && <div className="flex items-center gap-1 mt-2 text-xs" style={{ color: '#94A3B8' }}><ImagePlus size={12} /> {incidentPhotos.length} {incidentPhotos.length === 1 ? 'foto' : 'fotos'}</div>}
@@ -464,7 +577,13 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
             const columnStatus = MAINTENANCE_STATUS[column];
             const columnIncidents = filteredMaintenance.filter((incident) => incident.estado === column);
             return (
-              <div key={column} className="rounded-xl p-3 space-y-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+              <div
+                key={column}
+                onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
+                onDrop={(event) => { event.preventDefault(); const draggedId = draggingIncidentId; setDraggingIncidentId(null); const dragged = incidencias.find((incident) => incident.id === draggedId); if (dragged) void moveIncident(dragged, column); }}
+                className="rounded-xl p-3 space-y-3 min-h-[180px] transition-colors"
+                style={{ backgroundColor: '#F8FAFC', border: `1px solid ${draggingIncidentId ? columnStatus.dot + '66' : '#E2E8F0'}` }}
+              >
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2" style={{ color: columnStatus.text }}>
                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: columnStatus.dot }} /> {columnStatus.label}
@@ -493,12 +612,23 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
             <button onClick={closeDetail} className="w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer" style={{ backgroundColor: '#F1F5F9', color: '#475569' }}><X size={15} /></button>
           </div>
 
-          {detailPart?.trabajador && <div className="mt-4 rounded-xl p-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-            <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Datos del parte</h4>
-            <p className="text-xs mt-2" style={{ color: '#334155' }}><span className="font-semibold">Trabajador:</span> {detailPart.trabajador}</p>
-            {detailPart.actividades?.map((activity, index) => <div key={index} className="mt-2 pt-2" style={{ borderTop: '1px solid #E2E8F0' }}><p className="text-xs font-semibold" style={{ color: '#475569' }}>{activity.fecha ? new Date(`${activity.fecha}T00:00:00`).toLocaleDateString('es-ES') : `Actividad ${index + 1}`}{activity.tipoActividad ? ` · ${activity.tipoActividad}` : ''}{activity.ubicacion ? ` · ${activity.ubicacion}` : ''}</p><p className="text-xs mt-1 whitespace-pre-wrap" style={{ color: '#475569' }}>{activity.descripcion}</p><p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{activity.horas ? `${activity.horas} h` : ''}{activity.importeMaterial ? ` · Material: ${activity.importeMaterial}` : ''}{activity.lugarCompra ? ` · Compra: ${activity.lugarCompra}` : ''}</p></div>)}
-            {detailPart.observacionesGenerales && <p className="text-xs mt-2 whitespace-pre-wrap" style={{ color: '#475569' }}><span className="font-semibold">Observaciones:</span> {detailPart.observacionesGenerales}</p>}
-          </div>}
+          {(() => {
+            const incidentAssignments = assignments.filter((assignment) => assignment.incidencia_id === detailIncident.id);
+            const canEditPart = isGestor || detailIncident.asignado_a_id === profile?.id || incidentAssignments.some((assignment) => assignment.asignado_a_id === profile?.id);
+            return <div className="mt-4 rounded-xl p-3" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2"><FileText size={14} style={{ color: '#C2410C' }} /><h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Parte de trabajo</h4></div>
+                {canEditPart && <button type="button" onClick={() => { setPartDraft(createPartDraft(detailPart ?? null, incidentAssignments[0]?.asignado_a_nombre ?? detailIncident.asignado_a_nombre ?? '')); setPartOpen((current) => !current); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#FFF7ED', color: '#C2410C', border: '1px solid #FED7AA' }}><FileText size={12} /> {partOpen ? 'Cerrar parte' : 'Parte de trabajo'}</button>}
+              </div>
+              {partOpen && canEditPart ? <div className="mt-3 space-y-3">
+                <div><label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Trabajador *</label><input value={partDraft.trabajador ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, trabajador: event.target.value }))} className="w-full px-3 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #CBD5E1', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Nombre del trabajador" /></div>
+                <div className="flex items-center justify-between gap-2"><label className="text-xs font-medium" style={{ color: '#475569' }}>Actividades realizadas *</label><button type="button" onClick={() => setPartDraft((current) => ({ ...current, actividades: [...(current.actividades ?? []), createPartActivity()] }))} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#FFFFFF', color: '#C2410C', border: '1px solid #FED7AA' }}>Añadir actividad</button></div>
+                {(partDraft.actividades ?? []).map((activity, index) => <div key={index} className="rounded-xl p-3 space-y-2" style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}><div className="flex items-center justify-between"><span className="text-xs font-semibold" style={{ color: '#334155' }}>Actividad {index + 1}</span>{(partDraft.actividades ?? []).length > 1 && <button type="button" onClick={() => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).filter((_, activityIndex) => activityIndex !== index) }))} className="text-xs cursor-pointer" style={{ color: '#B91C1C' }}>Eliminar</button>}</div><div className="grid grid-cols-2 gap-2"><input type="date" value={activity.fecha ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, fecha: event.target.value } : item) }))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} /><select value={activity.tipoActividad ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, tipoActividad: event.target.value } : item) }))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }}><option value="">Tipo de trabajo</option><option>Fontanería</option><option>Electricidad</option><option>Albañilería</option><option>Pintura</option><option>Carpintería</option><option>Cerrajería</option><option>Climatización</option><option>Jardinería</option><option>Limpieza</option><option>Electrodomésticos</option><option>Otros</option></select></div><input value={activity.ubicacion ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, ubicacion: event.target.value } : item) }))} className="w-full px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} placeholder="Centro, cliente o ubicación" /><div className="grid grid-cols-3 gap-2"><input type="number" min="0" step="0.25" value={activity.horas ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, horas: event.target.value } : item) }))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} placeholder="Horas" /><input type="number" min="0" step="0.01" value={activity.importeMaterial ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, importeMaterial: event.target.value } : item) }))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} placeholder="Importe material" /><input value={activity.lugarCompra ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, lugarCompra: event.target.value } : item) }))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} placeholder="Lugar de compra" /></div><textarea value={activity.descripcion ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, descripcion: event.target.value } : item) }))} rows={2} className="w-full px-2.5 py-2 rounded-lg text-xs outline-none resize-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} placeholder="Descripción detallada de la actividad *" /><input value={activity.observaciones ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, actividades: (current.actividades ?? []).map((item, activityIndex) => activityIndex === index ? { ...item, observaciones: event.target.value } : item) }))} className="w-full px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', color: '#0F172A' }} placeholder="Observaciones" /></div>)}
+                <div><label className="block text-xs font-medium mb-1" style={{ color: '#475569' }}>Observaciones generales</label><textarea value={partDraft.observacionesGenerales ?? ''} onChange={(event) => setPartDraft((current) => ({ ...current, observacionesGenerales: event.target.value }))} rows={2} className="w-full px-3 py-2 rounded-lg text-xs outline-none resize-none" style={{ border: '1px solid #CBD5E1', color: '#0F172A' }} placeholder="Observaciones generales del parte..." /></div>
+                <button type="button" onClick={() => void savePart()} disabled={partSaving} className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><Save size={13} /> {partSaving ? 'Guardando...' : 'Guardar parte'}</button>
+              </div> : detailPart?.trabajador ? <div className="mt-3"><p className="text-xs" style={{ color: '#334155' }}><span className="font-semibold">Trabajador:</span> {detailPart.trabajador}</p>{detailPart.actividades?.map((activity, index) => <div key={index} className="mt-2 pt-2" style={{ borderTop: '1px solid #E2E8F0' }}><p className="text-xs font-semibold" style={{ color: '#475569' }}>{activity.fecha ? new Date(`${activity.fecha}T00:00:00`).toLocaleDateString('es-ES') : `Actividad ${index + 1}`}{activity.tipoActividad ? ` · ${activity.tipoActividad}` : ''}{activity.ubicacion ? ` · ${activity.ubicacion}` : ''}</p><p className="text-xs mt-1 whitespace-pre-wrap" style={{ color: '#475569' }}>{activity.descripcion}</p><p className="text-[10px] mt-1" style={{ color: '#94A3B8' }}>{activity.horas ? `${activity.horas} h` : ''}{activity.importeMaterial ? ` · Material: ${activity.importeMaterial}` : ''}{activity.lugarCompra ? ` · Compra: ${activity.lugarCompra}` : ''}</p></div>)}{detailPart.observacionesGenerales && <p className="text-xs mt-2 whitespace-pre-wrap" style={{ color: '#475569' }}><span className="font-semibold">Observaciones:</span> {detailPart.observacionesGenerales}</p>}</div> : <p className="text-xs mt-3" style={{ color: '#94A3B8' }}>{canEditPart ? 'Todavía no hay un parte guardado. Pulsa «Parte de trabajo» para rellenarlo.' : 'El trabajador derivado todavía no ha rellenado el parte.'}</p>}
+            </div>;
+          })()}
 
           {detailPhotos.length > 0 && <div className="flex gap-2 mt-4 flex-wrap">{detailPhotos.map((photo) => <a key={photo.id} href={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} target="_blank" rel="noreferrer" title={photo.nombre_archivo} className="w-16 h-16 rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={supabase.storage.from('incidencias-fotos').getPublicUrl(photo.storage_path).data.publicUrl} alt={photo.nombre_archivo} className="w-full h-full object-cover" /></a>)}</div>}
 
@@ -506,19 +636,22 @@ export default function MantenimientoIncidencias({ embedded = false, maintenance
             <div className="mt-4 rounded-xl p-3" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA' }}>
               <div className="flex items-center gap-2">
                 <UserRound size={14} style={{ color: '#9A3412' }} />
-                <span className="text-xs font-semibold" style={{ color: '#9A3412' }}>Derivar a...</span>
-                {detailIncident.asignado_a_nombre && <span className="text-xs" style={{ color: '#C2410C' }}>Actualmente: {detailIncident.asignado_a_nombre}</span>}
-                <select
-                  value=""
-                  onChange={(event) => void asignarIncidencia(detailIncident, event.target.value)}
-                  disabled={savingId === detailIncident.id}
-                  className="appearance-none ml-auto px-2 py-1.5 rounded-lg text-xs font-semibold outline-none cursor-pointer disabled:opacity-60"
-                  style={{ backgroundColor: '#FFFFFF', color: '#9A3412', border: '1px solid #FED7AA' }}
-                >
-                  <option value="">Elegir persona</option>
-                  {tecnicos.map((tecnico) => <option key={tecnico.id} value={tecnico.id}>{tecnico.nombre}</option>)}
-                </select>
+                <span className="text-xs font-semibold" style={{ color: '#9A3412' }}>Derivar a una o varias personas</span>
               </div>
+              {(() => {
+                const incidentAssignments = assignments.filter((assignment) => assignment.incidencia_id === detailIncident.id);
+                return <>
+                  {incidentAssignments.length > 0 && <div className="flex flex-wrap gap-1.5 mt-2">{incidentAssignments.map((assignment) => <span key={assignment.id} className="text-xs px-2 py-1 rounded-md" style={{ backgroundColor: '#FFFFFF', color: '#9A3412', border: '1px solid #FED7AA' }}>{assignment.asignado_a_nombre}</span>)}</div>}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
+                    {tecnicos.map((tecnico) => {
+                      const assigned = incidentAssignments.some((assignment) => assignment.asignado_a_id === tecnico.id);
+                      const selected = selectedAssignees.includes(tecnico.id);
+                      return <label key={tecnico.id} className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer" style={{ backgroundColor: selected ? '#FFEDD5' : '#FFFFFF', color: '#7C2D12', border: `1px solid ${selected ? '#FDBA74' : '#FED7AA'}`, opacity: assigned ? 0.6 : 1 }}><input type="checkbox" checked={selected || assigned} disabled={assigned || assigning} onChange={() => setSelectedAssignees((current) => selected ? current.filter((id) => id !== tecnico.id) : [...current, tecnico.id])} /><span>{tecnico.nombre}</span></label>;
+                    })}
+                  </div>
+                  <button type="button" onClick={() => void asignarIncidencias(detailIncident, selectedAssignees)} disabled={assigning || selectedAssignees.length === 0} className="mt-3 flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50" style={{ backgroundColor: '#C2410C', color: '#FFFFFF' }}><UserRound size={13} /> {assigning ? 'Derivando...' : 'Guardar derivaciones'}</button>
+                </>;
+              })()}
             </div>
           )}
 

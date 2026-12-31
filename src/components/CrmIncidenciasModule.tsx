@@ -13,30 +13,6 @@ interface Props {
 
 type FormKind = 'residente' | 'mantenimiento';
 
-interface MaintenanceActivity {
-  fecha: string;
-  ubicacion: string;
-  horas: string;
-  importeMaterial: string;
-  lugarCompra: string;
-  tipoActividad: string;
-  descripcion: string;
-  observaciones: string;
-}
-
-function createMaintenanceActivity(): MaintenanceActivity {
-  return {
-    fecha: new Date().toISOString().slice(0, 10),
-    ubicacion: '',
-    horas: '',
-    importeMaterial: '',
-    lugarCompra: '',
-    tipoActividad: '',
-    descripcion: '',
-    observaciones: '',
-  };
-}
-
 interface Incidencia {
   id: string;
   usuario_servicio_id: string;
@@ -112,9 +88,6 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
   const [showMaintenancePin, setShowMaintenancePin] = useState(false);
   const [maintenancePin, setMaintenancePin] = useState('');
   const [maintenancePinError, setMaintenancePinError] = useState('');
-  const [maintenanceWorker, setMaintenanceWorker] = useState('');
-  const [maintenanceGeneralObservations, setMaintenanceGeneralObservations] = useState('');
-  const [maintenanceActivities, setMaintenanceActivities] = useState<MaintenanceActivity[]>([createMaintenanceActivity()]);
   const maintenanceFileRef = useRef<HTMLInputElement>(null);
 
   const loadIncidencias = useCallback(async () => {
@@ -291,10 +264,8 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
 
   async function handleSave() {
     if (formKind === 'mantenimiento') {
-      if (!formCentro) { setFormError('Selecciona el centro del parte'); return; }
-      if (!maintenanceWorker.trim()) { setFormError('Indica el trabajador del parte'); return; }
+      if (!formCentro) { setFormError('Selecciona el centro de trabajo'); return; }
       if (!formDescripcion.trim()) { setFormError('Describe la incidencia'); return; }
-      if (maintenanceActivities.some((activity) => !activity.fecha || !activity.descripcion.trim())) { setFormError('Completa la fecha y la descripción de cada actividad'); return; }
       setFormError('');
       setMaintenancePin('');
       setMaintenancePinError('');
@@ -362,20 +333,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
         p_centro_id: formCentro,
         p_descripcion: formDescripcion.trim(),
         p_pin: maintenancePin.trim(),
-        p_parte_datos: {
-          trabajador: maintenanceWorker.trim(),
-          observacionesGenerales: maintenanceGeneralObservations.trim(),
-          actividades: maintenanceActivities.map((activity) => ({
-            fecha: activity.fecha,
-            ubicacion: activity.ubicacion.trim(),
-            horas: activity.horas.trim(),
-            importeMaterial: activity.importeMaterial.trim(),
-            lugarCompra: activity.lugarCompra.trim(),
-            tipoActividad: activity.tipoActividad.trim(),
-            descripcion: activity.descripcion.trim(),
-            observaciones: activity.observaciones.trim(),
-          })),
-        },
+        p_parte_datos: {},
       });
       if (error) throw error;
       const created = Array.isArray(data) ? data[0] as { incidencia_id: string; numero: string } | undefined : data as { incidencia_id: string; numero: string } | null;
@@ -436,9 +394,6 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
     setFormPrioridad('normal');
     setMaintenancePin('');
     setMaintenancePinError('');
-    setMaintenanceWorker('');
-    setMaintenanceGeneralObservations('');
-    setMaintenanceActivities([createMaintenanceActivity()]);
     setIncidentPin('');
     setIncidentPinError('');
   };
@@ -742,11 +697,7 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
               {formKind === 'mantenimiento' && (
                 <div className="space-y-4">
                   <div className="rounded-xl px-3 py-2.5" style={{ backgroundColor: '#FFF7ED', border: '1px solid #FED7AA' }}>
-                    <p className="text-xs" style={{ color: '#9A3412' }}>El parte quedará vinculado al centro, a la persona que lo registra y al perfil de Mantenimiento.</p>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Trabajador *</label>
-                    <input value={maintenanceWorker} onChange={(event) => setMaintenanceWorker(event.target.value)} className="w-full px-3 py-2 rounded-lg text-sm outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} placeholder="Nombre del trabajador" />
+                    <p className="text-xs" style={{ color: '#9A3412' }}>Registra aquí solo el aviso inicial del centro. El trabajador completará el parte de trabajo desde Mantenimiento.</p>
                   </div>
                   <div>
                     <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Centro *</label>
@@ -756,43 +707,11 @@ export default function CrmIncidenciasModule({ isAdmin, centros }: Props) {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Descripción general *</label>
-                    <textarea value={formDescripcion} onChange={(event) => setFormDescripcion(event.target.value)} rows={3} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} placeholder="Describe el trabajo o incidencia general..." />
-                  </div>
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-medium" style={{ color: '#475569' }}>Actividades realizadas *</label>
-                      <button type="button" onClick={() => setMaintenanceActivities((current) => [...current, createMaintenanceActivity()])} className="px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ backgroundColor: '#FFF7ED', color: '#9A3412', border: '1px solid #FED7AA' }}>Añadir actividad</button>
-                    </div>
-                    {maintenanceActivities.map((activity, index) => (
-                      <div key={index} className="rounded-xl p-3 space-y-2.5" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold" style={{ color: '#334155' }}>Actividad {index + 1}</span>
-                          {maintenanceActivities.length > 1 && <button type="button" onClick={() => setMaintenanceActivities((current) => current.filter((_, activityIndex) => activityIndex !== index))} className="text-xs cursor-pointer" style={{ color: '#B91C1C' }}>Eliminar</button>}
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <input type="date" value={activity.fecha} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, fecha: event.target.value } : item))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} />
-                          <select value={activity.tipoActividad} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, tipoActividad: event.target.value } : item))} className="px-2.5 py-2 rounded-lg text-xs outline-none cursor-pointer" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }}>
-                            <option value="">Tipo de trabajo</option><option>Fontanería</option><option>Electricidad</option><option>Albañilería</option><option>Pintura</option><option>Carpintería</option><option>Cerrajería</option><option>Climatización</option><option>Jardinería</option><option>Limpieza</option><option>Electrodomésticos</option><option>Otros</option>
-                          </select>
-                        </div>
-                        <input value={activity.ubicacion} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, ubicacion: event.target.value } : item))} className="w-full px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Centro, cliente o ubicación" />
-                        <div className="grid grid-cols-3 gap-2">
-                          <input type="number" min="0" step="0.25" value={activity.horas} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, horas: event.target.value } : item))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Horas" />
-                          <input type="number" min="0" step="0.01" value={activity.importeMaterial} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, importeMaterial: event.target.value } : item))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Importe material" />
-                          <input value={activity.lugarCompra} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, lugarCompra: event.target.value } : item))} className="px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Lugar de compra" />
-                        </div>
-                        <textarea value={activity.descripcion} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, descripcion: event.target.value } : item))} rows={2} className="w-full px-2.5 py-2 rounded-lg text-xs outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Descripción detallada de la actividad *" />
-                        <input value={activity.observaciones} onChange={(event) => setMaintenanceActivities((current) => current.map((item, activityIndex) => activityIndex === index ? { ...item, observaciones: event.target.value } : item))} className="w-full px-2.5 py-2 rounded-lg text-xs outline-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF', color: '#0F172A' }} placeholder="Observaciones" />
-                      </div>
-                    ))}
+                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Descripción de la incidencia *</label>
+                    <textarea value={formDescripcion} onChange={(event) => setFormDescripcion(event.target.value)} rows={4} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} placeholder="Ejemplo: Hay una tubería rota en la cocina..." />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Observaciones generales</label>
-                    <textarea value={maintenanceGeneralObservations} onChange={(event) => setMaintenanceGeneralObservations(event.target.value)} rows={2} className="w-full px-3 py-2 rounded-lg text-sm outline-none resize-none" style={{ border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', color: '#0F172A' }} placeholder="Observaciones generales del parte..." />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Fotos (máximo 5, 10 MB por foto)</label>
+                    <label className="block text-xs font-medium mb-1.5" style={{ color: '#475569' }}>Fotos de la incidencia (máximo 5, 10 MB por foto)</label>
                     <input ref={maintenanceFileRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { addMaintenancePhotos(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
                     {maintenancePhotos.length > 0 && <div className="grid grid-cols-3 gap-2 mb-3">{maintenancePhotos.map((photo, index) => <div key={photo.preview} className="relative aspect-square rounded-lg overflow-hidden" style={{ border: '1px solid #E2E8F0' }}><img src={photo.preview} alt={`Foto ${index + 1}`} className="w-full h-full object-cover" /><button type="button" onClick={() => removeMaintenancePhoto(index)} className="absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center cursor-pointer" style={{ backgroundColor: 'rgba(15,23,42,0.75)', color: '#FFFFFF' }}><X size={12} /></button></div>)}</div>}
                     {maintenancePhotos.length < 5 && <button type="button" onClick={() => maintenanceFileRef.current?.click()} onDragEnter={(event) => { event.preventDefault(); setMaintenanceDragActive(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={() => setMaintenanceDragActive(false)} onDrop={(event) => { event.preventDefault(); setMaintenanceDragActive(false); addMaintenancePhotos(Array.from(event.dataTransfer.files)); }} className="w-full flex flex-col items-center gap-2 py-6 rounded-xl cursor-pointer transition-colors" style={{ border: `2px dashed ${maintenanceDragActive ? '#C2410C' : '#CBD5E1'}`, backgroundColor: maintenanceDragActive ? '#FFF7ED' : '#F8FAFC' }}><FileImage size={24} style={{ color: maintenanceDragActive ? '#C2410C' : '#94A3B8' }} /><span className="text-xs" style={{ color: '#64748B' }}>Arrastra las fotos aquí o pulsa para seleccionarlas</span></button>}
